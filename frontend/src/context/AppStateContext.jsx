@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth } from '../config/firebase';
 import { initialDrivers, initialOrders } from '../data/mockData';
 import { getDistrictResidentialHub } from '../data/tnSchoolsData';
 
@@ -10,6 +12,15 @@ export const AppStateProvider = ({ children }) => {
   
   const [showLogin, setShowLogin] = useState(false);
   const [intendedRole, setIntendedRole] = useState('parent');
+  const [firebaseUser, setFirebaseUser] = useState(null);
+
+  useEffect(() => {
+    if (!auth) return undefined;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user || null);
+    });
+    return () => unsubscribe();
+  }, []);
   
   const [drivers, setDrivers] = useState(() => {
     const saved = localStorage.getItem('lm-drivers');
@@ -177,6 +188,9 @@ export const AppStateProvider = ({ children }) => {
   };
 
   const logout = () => {
+    if (auth) {
+      signOut(auth).catch(() => {});
+    }
     setActiveRole('landing');
     window.location.hash = '';
     showToast('Logged out successfully', 'success');
@@ -405,6 +419,7 @@ export const AppStateProvider = ({ children }) => {
       showWhyModal,
       openWhyModal,
       closeWhyModal,
+      firebaseUser,
     }}>
       {children}
     </AppStateContext.Provider>

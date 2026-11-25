@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { getSchoolCoordinates, calculateHaversineRoadDistance } from './ParentDashboard';
 import { TNSchoolSelector } from '../components/TNSchoolSelector';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import logoIcon from '../assets/logo_icon.jpg';
 
 // 🌟 Official Brand SVGs for 1-Click Social Sign In & Sign Up
@@ -529,12 +531,140 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     }, 700);
   };
 
-  // ⚡ 1-Click Social Sign In & Sign Up (Instantly onboard first-time users as well)
-  const handleSocialAuth = (provider) => {
+  // ⚡ 1-Click Social Sign In & Sign Up (Real Firebase Google Auth + Fallback for GitHub/LinkedIn)
+  const handleSocialAuth = async (provider) => {
     setError('');
     setSocialLoading(provider);
+
+    if (provider === 'google') {
+      if (!isFirebaseConfigured || !auth || !googleProvider) {
+        setError('Firebase Google Auth is not configured. Add VITE_FIREBASE_* keys to your .env or Vercel environment.');
+        setSocialLoading(null);
+        return;
+      }
+
+      try {
+        const result = await signInWithPopup(auth, googleProvider);
+        const fbUser = result.user;
+        const email = fbUser.email || '';
+        const displayName = fbUser.displayName || (email ? email.split('@')[0] : 'Parent');
+        const photoURL = fbUser.photoURL || '';
+        const uid = fbUser.uid;
+        const rawPhone = fbUser.phoneNumber ? cleanIndianPhone(fbUser.phoneNumber) : '';
+
+        let users = [];
+        try {
+          users = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
+        } catch (err) {}
+
+        const matchedAccount = users.find(
+          (u) => (email && u.email && u.email.toLowerCase() === email.toLowerCase()) || (u.firebaseUid && u.firebaseUid === uid)
+        );
+        const isNewUser = !matchedAccount;
+
+        if (selectedRole.id === 'parent') {
+          const baseProfile = matchedAccount?.profile || {
+            parentName: displayName,
+            parentPhone: rawPhone,
+            studentName: '',
+            studentDob: '',
+            studentClass: '',
+            schoolName: '',
+            lunchTime: '12:30 PM',
+            subscriptionPlan: null,
+            showOnboardingTour: true,
+            deliveryAddress: '',
+            addressDetails: null,
+            homeCoordinates: { lat: 12.8594, lng: 80.0617 },
+            distanceKm: 2.9,
+            walletBalance: 0,
+            passRemainingDays: 0,
+            rollNo: Math.floor(Math.random() * 35) + 1,
+            receptionGate: 'Gate 2 Staff / Security Office',
+          };
+
+          const syncedProfile = {
+            ...baseProfile,
+            parentName: displayName || baseProfile.parentName,
+            parentEmail: email,
+            photoURL,
+            firebaseUid: uid,
+            authProvider: 'google',
+          };
+
+          updateParentProfile(syncedProfile);
+
+          const updatedAccounts = [
+            ...users.filter(
+              (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
+            ),
+            {
+              name: displayName,
+              email,
+              phone: matchedAccount?.phone || rawPhone,
+              firebaseUid: uid,
+              authProvider: 'google',
+              role: 'parent',
+              profile: syncedProfile,
+            },
+          ];
+          try {
+            localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
+          } catch (err) {}
+
+          window.location.hash =
+            syncedProfile.subscriptionPlan && syncedProfile.passRemainingDays > 0
+              ? 'orders'
+              : 'subscription';
+        } else {
+          const updatedAccounts = [
+            ...users.filter(
+              (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
+            ),
+            {
+              name: displayName,
+              email,
+              phone: matchedAccount?.phone || rawPhone,
+              firebaseUid: uid,
+              authProvider: 'google',
+              role: selectedRole.id,
+              profile: matchedAccount?.profile || null,
+            },
+          ];
+          try {
+            localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
+          } catch (err) {}
+        }
+
+        setActiveRole(selectedRole.id);
+        showToast(
+          isNewUser
+            ? `🎉 Google Account Verified! Welcome, ${displayName} (${email}) as ${selectedRole.label}.`
+            : `✨ Welcome back, ${displayName} (${email})! Signed in via Google.`,
+          'success'
+        );
+        if (onLoginSuccess) onLoginSuccess();
+        else closeLogin();
+      } catch (err) {
+        const code = err?.code || '';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          setError('Google sign-in popup was closed before completing.');
+        } else if (code === 'auth/operation-not-allowed') {
+          setError('Google Sign-In is not enabled yet in Firebase Console (Authentication → Sign-in method → Google).');
+        } else if (code === 'auth/unauthorized-domain') {
+          setError(`Domain "${window.location.hostname}" must be added under Firebase Console → Authentication → Settings → Authorized domains.`);
+        } else if (code === 'auth/popup-blocked') {
+          setError('Popup was blocked by your browser. Please allow popups for this site and try again.');
+        } else {
+          setError(err?.message || 'Google sign-in failed. Please try again.');
+        }
+      } finally {
+        setSocialLoading(null);
+      }
+      return;
+    }
+
     const providerMeta = {
-      google: { name: 'Google', demoName: 'Priya Sharma (Google Verified)' },
       github: { name: 'GitHub', demoName: 'Rohan Verma (GitHub Dev)' },
       linkedin: { name: 'LinkedIn', demoName: 'Ananya Rao (LinkedIn Pro)' },
     };
@@ -1162,10 +1292,10 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                   <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>{role.credentials.password}</strong>
                 </div>
 
-                {savedAccounts.length > 0 && (
+                {savedAccounts.some(acc => acc.phone && acc.password) && (
                   <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
                     <div style={{ color: '#CBD5E1', fontSize: '0.70rem', marginBottom: 4 }}>Accounts created on this browser:</div>
-                    {savedAccounts.map((acc, idx) => (
+                    {savedAccounts.filter(acc => acc.phone && acc.password).map((acc, idx) => (
                       <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
                         <span style={{ fontSize: '0.72rem' }}>{acc.phone}: <strong style={{ color: '#F59E0B' }}>{acc.password}</strong> ({acc.name})</span>
                         <button
