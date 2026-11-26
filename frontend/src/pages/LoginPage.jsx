@@ -11,25 +11,13 @@ import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import logoIcon from '../assets/logo_icon.jpg';
 
-// 🌟 Official Brand SVGs for 1-Click Social Sign In & Sign Up
+// 🌟 Official Brand SVG for 1-Click Google Sign In & Sign Up
 const GoogleIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"/>
     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.15C3.25 21.36 7.33 24 12 24z"/>
     <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.26C.46 8.16 0 9.94 0 12s.46 3.84 1.26 5.42l4.02-3.15z"/>
     <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.25 2.64 1.26 6.58l4.02 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-  </svg>
-);
-
-const GitHubIcon = ({ size = 18, color }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill={color || "currentColor"} style={{ flexShrink: 0 }}>
-    <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-  </svg>
-);
-
-const LinkedInIcon = ({ size = 18 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="#0A66C2" style={{ flexShrink: 0 }}>
-    <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/>
   </svg>
 );
 
@@ -145,7 +133,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState(null); // 'google' | 'github' | 'linkedin' | null
+  const [socialLoading, setSocialLoading] = useState(null); // 'google' | null
 
   // 🛰️ Real-Time Device GPS & Structured Doorstep Pickup Address (First-Time Parent Setup)
   const [gpsStatus, setGpsStatus] = useState('idle'); // 'idle' | 'locating' | 'success' | 'fallback'
@@ -531,158 +519,135 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     }, 700);
   };
 
-  // ⚡ 1-Click Social Sign In & Sign Up (Real Firebase Google Auth + Fallback for GitHub/LinkedIn)
-  const handleSocialAuth = async (provider) => {
+  // ⚡ 1-Click Google Sign In & Sign Up via Firebase Auth
+  const handleSocialAuth = async () => {
     setError('');
-    setSocialLoading(provider);
+    setSocialLoading('google');
 
-    if (provider === 'google') {
-      if (!isFirebaseConfigured || !auth || !googleProvider) {
-        setError('Firebase Google Auth is not configured. Add VITE_FIREBASE_* keys to your .env or Vercel environment.');
-        setSocialLoading(null);
-        return;
-      }
-
-      try {
-        const result = await signInWithPopup(auth, googleProvider);
-        const fbUser = result.user;
-        const email = fbUser.email || '';
-        const displayName = fbUser.displayName || (email ? email.split('@')[0] : 'Parent');
-        const photoURL = fbUser.photoURL || '';
-        const uid = fbUser.uid;
-        const rawPhone = fbUser.phoneNumber ? cleanIndianPhone(fbUser.phoneNumber) : '';
-
-        let users = [];
-        try {
-          users = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
-        } catch (err) {}
-
-        const matchedAccount = users.find(
-          (u) => (email && u.email && u.email.toLowerCase() === email.toLowerCase()) || (u.firebaseUid && u.firebaseUid === uid)
-        );
-        const isNewUser = !matchedAccount;
-
-        if (selectedRole.id === 'parent') {
-          const baseProfile = matchedAccount?.profile || {
-            parentName: displayName,
-            parentPhone: rawPhone,
-            studentName: '',
-            studentDob: '',
-            studentClass: '',
-            schoolName: '',
-            lunchTime: '12:30 PM',
-            subscriptionPlan: null,
-            showOnboardingTour: true,
-            deliveryAddress: '',
-            addressDetails: null,
-            homeCoordinates: { lat: 12.8594, lng: 80.0617 },
-            distanceKm: 2.9,
-            walletBalance: 0,
-            passRemainingDays: 0,
-            rollNo: Math.floor(Math.random() * 35) + 1,
-            receptionGate: 'Gate 2 Staff / Security Office',
-          };
-
-          const syncedProfile = {
-            ...baseProfile,
-            parentName: displayName || baseProfile.parentName,
-            parentEmail: email,
-            photoURL,
-            firebaseUid: uid,
-            authProvider: 'google',
-          };
-
-          updateParentProfile(syncedProfile);
-
-          const updatedAccounts = [
-            ...users.filter(
-              (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
-            ),
-            {
-              name: displayName,
-              email,
-              phone: matchedAccount?.phone || rawPhone,
-              firebaseUid: uid,
-              authProvider: 'google',
-              role: 'parent',
-              profile: syncedProfile,
-            },
-          ];
-          try {
-            localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
-          } catch (err) {}
-
-          window.location.hash =
-            syncedProfile.subscriptionPlan && syncedProfile.passRemainingDays > 0
-              ? 'orders'
-              : 'subscription';
-        } else {
-          const updatedAccounts = [
-            ...users.filter(
-              (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
-            ),
-            {
-              name: displayName,
-              email,
-              phone: matchedAccount?.phone || rawPhone,
-              firebaseUid: uid,
-              authProvider: 'google',
-              role: selectedRole.id,
-              profile: matchedAccount?.profile || null,
-            },
-          ];
-          try {
-            localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
-          } catch (err) {}
-        }
-
-        setActiveRole(selectedRole.id);
-        showToast(
-          isNewUser
-            ? `🎉 Google Account Verified! Welcome, ${displayName} (${email}) as ${selectedRole.label}.`
-            : `✨ Welcome back, ${displayName} (${email})! Signed in via Google.`,
-          'success'
-        );
-        if (onLoginSuccess) onLoginSuccess();
-        else closeLogin();
-      } catch (err) {
-        const code = err?.code || '';
-        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-          setError('Google sign-in popup was closed before completing.');
-        } else if (code === 'auth/operation-not-allowed') {
-          setError('Google Sign-In is not enabled yet in Firebase Console (Authentication → Sign-in method → Google).');
-        } else if (code === 'auth/unauthorized-domain') {
-          setError(`Domain "${window.location.hostname}" must be added under Firebase Console → Authentication → Settings → Authorized domains.`);
-        } else if (code === 'auth/popup-blocked') {
-          setError('Popup was blocked by your browser. Please allow popups for this site and try again.');
-        } else {
-          setError(err?.message || 'Google sign-in failed. Please try again.');
-        }
-      } finally {
-        setSocialLoading(null);
-      }
+    if (!isFirebaseConfigured || !auth || !googleProvider) {
+      setError('Firebase Google Auth is not configured. Add VITE_FIREBASE_* keys to your .env or Vercel environment.');
+      setSocialLoading(null);
       return;
     }
 
-    const providerMeta = {
-      github: { name: 'GitHub', demoName: 'Rohan Verma (GitHub Dev)' },
-      linkedin: { name: 'LinkedIn', demoName: 'Ananya Rao (LinkedIn Pro)' },
-    };
-    const meta = providerMeta[provider] || { name: provider, demoName: 'User' };
-    
-    setTimeout(() => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
+      const email = fbUser.email || '';
+      const displayName = fbUser.displayName || (email ? email.split('@')[0] : 'Parent');
+      const photoURL = fbUser.photoURL || '';
+      const uid = fbUser.uid;
+      const rawPhone = fbUser.phoneNumber ? cleanIndianPhone(fbUser.phoneNumber) : '';
+
+      let users = [];
+      try {
+        users = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
+      } catch (err) {}
+
+      const matchedAccount = users.find(
+        (u) => (email && u.email && u.email.toLowerCase() === email.toLowerCase()) || (u.firebaseUid && u.firebaseUid === uid)
+      );
+      const isNewUser = !matchedAccount;
+
+      if (selectedRole.id === 'parent') {
+        const baseProfile = matchedAccount?.profile || {
+          parentName: displayName,
+          parentPhone: rawPhone,
+          studentName: '',
+          studentDob: '',
+          studentClass: '',
+          schoolName: '',
+          lunchTime: '12:30 PM',
+          subscriptionPlan: null,
+          showOnboardingTour: true,
+          deliveryAddress: '',
+          addressDetails: null,
+          homeCoordinates: { lat: 12.8594, lng: 80.0617 },
+          distanceKm: 2.9,
+          walletBalance: 0,
+          passRemainingDays: 0,
+          rollNo: Math.floor(Math.random() * 35) + 1,
+          receptionGate: 'Gate 2 Staff / Security Office',
+        };
+
+        const syncedProfile = {
+          ...baseProfile,
+          parentName: displayName || baseProfile.parentName,
+          parentEmail: email,
+          photoURL,
+          firebaseUid: uid,
+          authProvider: 'google',
+        };
+
+        updateParentProfile(syncedProfile);
+
+        const updatedAccounts = [
+          ...users.filter(
+            (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
+          ),
+          {
+            name: displayName,
+            email,
+            phone: matchedAccount?.phone || rawPhone,
+            firebaseUid: uid,
+            authProvider: 'google',
+            role: 'parent',
+            profile: syncedProfile,
+          },
+        ];
+        try {
+          localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
+        } catch (err) {}
+
+        window.location.hash =
+          syncedProfile.subscriptionPlan && syncedProfile.passRemainingDays > 0
+            ? 'orders'
+            : 'subscription';
+      } else {
+        const updatedAccounts = [
+          ...users.filter(
+            (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
+          ),
+          {
+            name: displayName,
+            email,
+            phone: matchedAccount?.phone || rawPhone,
+            firebaseUid: uid,
+            authProvider: 'google',
+            role: selectedRole.id,
+            profile: matchedAccount?.profile || null,
+          },
+        ];
+        try {
+          localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
+        } catch (err) {}
+      }
+
       setActiveRole(selectedRole.id);
-      const isNew = authMode === 'signup' || Math.random() > 0.3; // simulate first-time or returning
       showToast(
-        isNew
-          ? `🎉 Instant 1-Click Sign Up Verified! Welcome via ${meta.name} as ${selectedRole.label}.`
-          : `✨ Signed in via ${meta.name} as ${selectedRole.label}.`,
-        "success"
+        isNewUser
+          ? `🎉 Google Account Verified! Welcome, ${displayName} (${email}) as ${selectedRole.label}.`
+          : `✨ Welcome back, ${displayName} (${email})! Signed in via Google.`,
+        'success'
       );
       if (onLoginSuccess) onLoginSuccess();
       else closeLogin();
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('Google sign-in popup was closed before completing.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setError('Google Sign-In is not enabled yet in Firebase Console (Authentication → Sign-in method → Google).');
+      } else if (code === 'auth/unauthorized-domain') {
+        setError(`Domain "${window.location.hostname}" must be added under Firebase Console → Authentication → Settings → Authorized domains.`);
+      } else if (code === 'auth/popup-blocked') {
+        setError('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      } else {
+        setError(err?.message || 'Google sign-in failed. Please try again.');
+      }
+    } finally {
       setSocialLoading(null);
-    }, 750);
+    }
   };
 
   const handleBack = () => {
@@ -1956,24 +1921,20 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
             <div style={{ flex: 1, height: 1, background: darkMode ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.10)' }} />
           </div>
 
-          {/* ── 1-Click Social Apps Grid: Google, GitHub, LinkedIn ── */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: 10,
-          }}>
-            {/* Google */}
+          {/* ── 1-Click Google Auth Button ── */}
+          <div>
             <button
               type="button"
-              onClick={() => handleSocialAuth('google')}
+              onClick={handleSocialAuth}
               disabled={socialLoading !== null || loading}
               title={`${authMode === 'signin' ? 'Sign In' : 'Sign Up'} instantly with Google`}
               style={{
+                width: '100%',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 7,
-                padding: '11px 10px',
+                gap: 9,
+                padding: '12px 14px',
                 background: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.45)',
                 backdropFilter: 'blur(10px)',
                 WebkitBackdropFilter: 'blur(10px)',
@@ -1981,7 +1942,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                 borderRadius: 14,
                 cursor: (socialLoading || loading) ? 'wait' : 'pointer',
                 color: darkMode ? '#FEFEFE' : '#0F172A',
-                fontSize: '0.82rem',
+                fontSize: '0.88rem',
                 fontWeight: 800,
                 fontFamily: 'var(--font-ui)',
                 boxShadow: darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
@@ -2004,104 +1965,8 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                 <span style={{ width: 16, height: 16, border: '2px solid #4285F4', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
               ) : (
                 <>
-                  <GoogleIcon size={17} />
-                  <span>Google</span>
-                </>
-              )}
-            </button>
-
-            {/* GitHub */}
-            <button
-              type="button"
-              onClick={() => handleSocialAuth('github')}
-              disabled={socialLoading !== null || loading}
-              title={`${authMode === 'signin' ? 'Sign In' : 'Sign Up'} instantly with GitHub`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 7,
-                padding: '11px 10px',
-                background: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.85)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: darkMode ? '1px solid rgba(255, 255, 255, 0.16)' : '1.5px solid rgba(255, 255, 255, 0.85)',
-                borderRadius: 14,
-                cursor: (socialLoading || loading) ? 'wait' : 'pointer',
-                color: darkMode ? '#FEFEFE' : '#0F172A',
-                fontSize: '0.82rem',
-                fontWeight: 800,
-                fontFamily: 'var(--font-ui)',
-                boxShadow: darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
-                transition: 'all 0.2s ease',
-              }}
-              onMouseEnter={(e) => {
-                if (!socialLoading && !loading) {
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = '0 6px 18px rgba(0, 0, 0, 0.3)';
-                  e.currentTarget.style.borderColor = darkMode ? '#FFFFFF' : '#181717';
-                }
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF';
-                e.currentTarget.style.borderColor = darkMode ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.85)';
-              }}
-            >
-              {socialLoading === 'github' ? (
-                <span style={{ width: 16, height: 16, border: '2px solid #24292E', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
-              ) : (
-                <>
-                  <GitHubIcon size={17} color={darkMode ? '#FFFFFF' : '#181717'} />
-                  <span>GitHub</span>
-                </>
-              )}
-            </button>
-
-            {/* LinkedIn */}
-            <button
-              type="button"
-              onClick={() => handleSocialAuth('linkedin')}
-              disabled={socialLoading !== null || loading}
-              title={`${authMode === 'signin' ? 'Sign In' : 'Sign Up'} instantly with LinkedIn`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 7,
-                padding: '11px 10px',
-                background: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.85)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: darkMode ? '1px solid rgba(255, 255, 255, 0.16)' : '1.5px solid rgba(255, 255, 255, 0.85)',
-                borderRadius: 14,
-                cursor: (socialLoading || loading) ? 'wait' : 'pointer',
-                color: darkMode ? '#FEFEFE' : '#0F172A',
-                fontSize: '0.82rem',
-                fontWeight: 800,
-                fontFamily: 'var(--font-ui)',
-                boxShadow: darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
-                transition: 'all 0.2s ease',
-              }}
-              onMouseEnter={(e) => {
-                if (!socialLoading && !loading) {
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = '0 6px 18px rgba(10, 102, 194, 0.25)';
-                  e.currentTarget.style.borderColor = '#0A66C2';
-                }
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF';
-                e.currentTarget.style.borderColor = darkMode ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.85)';
-              }}
-            >
-              {socialLoading === 'linkedin' ? (
-                <span style={{ width: 16, height: 16, border: '2px solid #0A66C2', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
-              ) : (
-                <>
-                  <LinkedInIcon size={17} />
-                  <span>LinkedIn</span>
+                  <GoogleIcon size={18} />
+                  <span>Continue with Google</span>
                 </>
               )}
             </button>
