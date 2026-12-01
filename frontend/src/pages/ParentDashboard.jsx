@@ -20,6 +20,7 @@ import { ParentHeroVisual } from '../components/ParentHeroVisual';
 import { TNSchoolSelector } from '../components/TNSchoolSelector';
 import { getShortestCorridorVector, haversineMeters } from '../utils/roadRouting';
 import { TN_DISTRICTS_2026, getSchoolsForDistrict, lookupTnSchoolCoordinates, getDistrictResidentialHub } from '../data/tnSchoolsData';
+import { isParentProfileEnrolled } from '../utils/enrollmentHelpers';
 
 export const PLANS_CATALOG = [
   {
@@ -139,12 +140,12 @@ export const KNOWN_SCHOOL_COORDINATES = {
   'SBOA School, Anna Nagar': { lat: 13.0850, lng: 80.1980, name: 'SBOA Anna Nagar' }
 };
 
-export const getSchoolCoordinates = (schoolName, district = 'Chennai') => {
-  if (!schoolName) return { lat: 13.0524, lng: 80.2542, name: 'DAV Boys Senior Secondary School, Gopalapuram' };
+export const getSchoolCoordinates = (schoolName, district = '') => {
+  if (!schoolName) return null;
   const keys = Object.keys(KNOWN_SCHOOL_COORDINATES);
   const matched = keys.find(k => schoolName.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(schoolName.toLowerCase()));
   if (matched) return KNOWN_SCHOOL_COORDINATES[matched];
-  return lookupTnSchoolCoordinates(schoolName, district);
+  return lookupTnSchoolCoordinates(schoolName, district || 'Chennai');
 };
 
 /**
@@ -162,7 +163,7 @@ export const calculateHaversineRoadDistance = (originLat, originLng, destLat, de
 
 export const ParentDashboard = () => {
   
-  const { darkMode, activeRole, setActiveRole, orders, createOrder, showToast, updatePaymentStatus, parentProfile, updateParentProfile, submitCustomSchool } = useAppState();
+  const { darkMode, activeRole, setActiveRole, openLogin, orders, createOrder, showToast, updatePaymentStatus, parentProfile, updateParentProfile, submitCustomSchool } = useAppState();
 
   const remainingDays = parentProfile?.passRemainingDays ?? 0;
   const activePlanName = parentProfile?.subscriptionPlan || '';
@@ -341,11 +342,11 @@ export const ParentDashboard = () => {
     });
   };
 
-  const [selectedSchool, setSelectedSchool] = useState(parentProfile?.schoolName || 'DAV Higher Secondary School, Gopalapuram');
+  const [selectedSchool, setSelectedSchool] = useState(parentProfile?.schoolName || '');
   const [showSchoolModal, setShowSchoolModal] = useState(false);
   const [editSchoolForm, setEditSchoolForm] = useState({
-    studentGrade: 'Class 9',
-    studentSection: 'B',
+    studentGrade: 'Class 6',
+    studentSection: 'A',
     customSection: '',
     schoolName: '',
     lunchTime: '12:30 PM',
@@ -353,15 +354,14 @@ export const ParentDashboard = () => {
 
   // Exact Doorstep-to-School Road Distance (Maintained automatically by the system - Zero manual sliders!)
   const autoDistance = React.useMemo(() => {
-    const schoolDistrict = parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || 
-      (parentProfile?.schoolName?.toLowerCase().includes('chengal') ? 'Chengalpattu' : 'Chennai');
-    const schoolCoords = parentProfile?.schoolCoordinates || 
-      getSchoolCoordinates(parentProfile?.schoolName, schoolDistrict) || 
-      { lat: 13.0475, lng: 80.2588 };
-    
-    const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || { lat: 13.0827, lng: 80.2707 };
+    const schoolDistrict = parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || '';
+    const schoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, schoolDistrict);
+    const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates;
+    if (!homeCoords?.lat || !homeCoords?.lng || !schoolCoords?.lat || !schoolCoords?.lng) {
+      return Number(parentProfile?.distanceKm) || 0;
+    }
     const d = calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, schoolCoords.lat, schoolCoords.lng);
-    return Math.max(0.5, Number((d || 3.0).toFixed(1)));
+    return Math.max(0.5, Number((d || 0).toFixed(1)));
   }, [parentProfile]);
 
   const [selectedDistance, setSelectedDistance] = useState(autoDistance);
@@ -381,7 +381,9 @@ export const ParentDashboard = () => {
       // Verified doorstep state stored directly in profile
 
       const targetSchool = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, parentProfile?.schoolDistrict);
-      const calculatedDist = calculateHaversineRoadDistance(coords.lat, coords.lng, targetSchool.lat, targetSchool.lng);
+      const calculatedDist = (targetSchool?.lat && targetSchool?.lng)
+        ? calculateHaversineRoadDistance(coords.lat, coords.lng, targetSchool.lat, targetSchool.lng)
+        : 0;
       setSelectedDistance(calculatedDist);
 
       updateParentProfile({
@@ -403,7 +405,9 @@ export const ParentDashboard = () => {
       setGpsStatus('success');
       setDetectedLocationName(formattedAddress);
       setEmergencyPickupAddress(formattedAddress);
-      const dist = calculateHaversineRoadDistance(coords.lat, coords.lng, targetSchoolCoords.lat, targetSchoolCoords.lng);
+      const dist = (targetSchoolCoords?.lat && targetSchoolCoords?.lng)
+        ? calculateHaversineRoadDistance(coords.lat, coords.lng, targetSchoolCoords.lat, targetSchoolCoords.lng)
+        : 0;
       setEmergencyDistance(dist);
       showToast(`Exact emergency pickup pinned at ${formattedAddress}`, 'success');
     } else if (pinpointTargetContext === 'modal') {
@@ -654,39 +658,48 @@ export const ParentDashboard = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const activeOrder = orders.find(o => o.parentId === 'PAR-123' && o.status !== 'Delivered');
-  const pendingPaymentOrder = orders.find(o => o.parentId === 'PAR-123' && o.status === 'Delivered' && o.paymentStatus === 'Advance Paid');
+  const isParentOwnOrder = (o) => {
+    if (parentProfile?.parentPhone && o.parentPhone) {
+      return o.parentPhone === parentProfile.parentPhone;
+    }
+    if (parentProfile?.parentPhone) {
+      return o.parentId === parentProfile.parentPhone || o.parentId === 'PARENT_USER';
+    }
+    return true;
+  };
+  const activeOrder = orders.find(o => isParentOwnOrder(o) && o.status !== 'Delivered');
+  const pendingPaymentOrder = orders.find(o => isParentOwnOrder(o) && o.status === 'Delivered' && o.paymentStatus === 'Advance Paid');
   
   useScrollReveal(activeTab + '-' + (activeOrder ? 'active' : 'none'));
 
   const [addressType, setAddressType] = useState('home'); // 'home' | 'custom'
-  const [liveCoords, setLiveCoords] = useState({ lat: 13.0827, lng: 80.2707 }); // Chennai live reference
+  const [liveCoords, setLiveCoords] = useState(parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null);
   const [gpsStatus, setGpsStatus] = useState('idle'); // 'idle' | 'locating' | 'success' | 'fallback'
-  const [gpsAccuracy, setGpsAccuracy] = useState(12); // meters
-  const [detectedLocationName, setDetectedLocationName] = useState('Central Chennai / Nungambakkam');
+  const [gpsAccuracy, setGpsAccuracy] = useState(parentProfile?.addressDetails?.accuracy || null);
+  const [detectedLocationName, setDetectedLocationName] = useState('');
   const [customBuildingNote, setCustomBuildingNote] = useState('');
   const [emergencyPickupAddress, setEmergencyPickupAddress] = useState(
-    parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai'
+    parentProfile?.deliveryAddress || ''
   );
-  const [emergencyDistance, setEmergencyDistance] = useState(3.5);
+  const [emergencyDistance, setEmergencyDistance] = useState(parentProfile?.distanceKm || 0);
 
-  const targetSchoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || 'Chennai');
+  const targetSchoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || '');
 
   // Sync address with profile if updated
   useEffect(() => {
-    if (parentProfile?.deliveryAddress && addressType === 'home') {
-      setEmergencyPickupAddress(parentProfile.deliveryAddress);
-      setEmergencyDistance(parentProfile.distanceKm || 3.5);
+    if (addressType === 'home') {
+      setEmergencyPickupAddress(parentProfile?.deliveryAddress || '');
+      setEmergencyDistance(parentProfile?.distanceKm || 0);
     }
   }, [parentProfile?.deliveryAddress, parentProfile?.distanceKm, addressType]);
 
-  // 🏡 Parent Details & Structured Pickup Hub State
-  const initialDoor = parentProfile?.addressDetails?.doorStreet || 'No. 14, 2nd Cross Street';
-  const initialVillage = parentProfile?.addressDetails?.areaVillage || 'Anna Nagar East';
-  const initialCity = parentProfile?.addressDetails?.city || 'Chennai';
-  const initialPincode = parentProfile?.addressDetails?.pincode || '600102';
-  const initialCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || { lat: 13.0827, lng: 80.2707 };
-  const initialLocality = parentProfile?.addressDetails?.detectedLocality || parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai';
+  // Dynamic Parent Details & Pickup Hub State
+  const initialDoor = parentProfile?.addressDetails?.doorStreet || '';
+  const initialVillage = parentProfile?.addressDetails?.areaVillage || '';
+  const initialCity = parentProfile?.addressDetails?.city || '';
+  const initialPincode = parentProfile?.addressDetails?.pincode || '';
+  const initialCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null;
+  const initialLocality = parentProfile?.addressDetails?.detectedLocality || parentProfile?.deliveryAddress || '';
 
   const [hubDoor, setHubDoor] = useState(initialDoor);
   const [hubVillage, setHubVillage] = useState(initialVillage);
@@ -695,14 +708,14 @@ export const ParentDashboard = () => {
   const [hubCoords, setHubCoords] = useState(initialCoords);
   const [hubLocality, setHubLocality] = useState(initialLocality);
   const [hubGpsStatus, setHubGpsStatus] = useState('idle');
-  const [hubGpsAccuracy, setHubGpsAccuracy] = useState(parentProfile?.addressDetails?.accuracy || 12);
+  const [hubGpsAccuracy, setHubGpsAccuracy] = useState(parentProfile?.addressDetails?.accuracy || null);
   const [hubSavedSuccess, setHubSavedSuccess] = useState(false);
 
   useEffect(() => {
     if (parentProfile?.addressDetails) {
       setHubDoor(parentProfile.addressDetails.doorStreet || '');
       setHubVillage(parentProfile.addressDetails.areaVillage || '');
-      setHubCity(parentProfile.addressDetails.city || 'Chennai');
+      setHubCity(parentProfile.addressDetails.city || '');
       setHubPincode(parentProfile.addressDetails.pincode || '');
       setHubLocality(parentProfile.addressDetails.detectedLocality || parentProfile.deliveryAddress || '');
     }
@@ -736,9 +749,9 @@ export const ParentDashboard = () => {
   };
 
   const handleRevertToSignupGps = () => {
-    const origCoords = parentProfile?.addressDetails?.coordinates || { lat: 13.0827, lng: 80.2707 };
+    const origCoords = parentProfile?.addressDetails?.coordinates || parentProfile?.homeCoordinates || null;
     setHubCoords(origCoords);
-    setHubLocality(parentProfile?.addressDetails?.detectedLocality || parentProfile?.deliveryAddress || 'Registered Home Location');
+    setHubLocality(parentProfile?.addressDetails?.detectedLocality || parentProfile?.deliveryAddress || '');
     showToast("📌 Set back to registered signup location coordinates.", "info");
   };
 
@@ -835,13 +848,13 @@ export const ParentDashboard = () => {
       return;
     }
 
-    const finalSchool = isUpdatingSchool ? newSchoolName.trim() : (parentProfile?.schoolName || 'DAV Boys Senior Secondary School, Gopalapuram');
+    const finalSchool = isUpdatingSchool ? newSchoolName.trim() : (parentProfile?.schoolName || '');
     const finalSchoolCoords = isUpdatingSchool 
       ? (newSchoolCoords || lookupTnSchoolCoordinates(finalSchool, newSchoolDistrict, newSchoolMapsLink))
-      : (parentProfile?.schoolCoordinates || lookupTnSchoolCoordinates(finalSchool, newSchoolDistrict));
+      : (parentProfile?.schoolCoordinates || (finalSchool ? lookupTnSchoolCoordinates(finalSchool, newSchoolDistrict) : null));
     const finalSchoolMapsLink = isUpdatingSchool
-      ? (newSchoolMapsLink || finalSchoolCoords.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(finalSchool + ', ' + newSchoolDistrict + ', Tamil Nadu')}`)
-      : (parentProfile?.schoolMapsLink || finalSchoolCoords.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(finalSchool + ', Tamil Nadu')}`);
+      ? (newSchoolMapsLink || finalSchoolCoords?.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(finalSchool + ', ' + newSchoolDistrict + ', Tamil Nadu')}`)
+      : (parentProfile?.schoolMapsLink || finalSchoolCoords?.mapsLink || (finalSchool ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(finalSchool + ', Tamil Nadu')}` : ''));
 
     let finalDoor = isUpdatingHome ? newDoor.trim() : hubDoor;
     let finalVillage = isUpdatingHome ? newVillage.trim() : hubVillage;
@@ -995,8 +1008,10 @@ export const ParentDashboard = () => {
   const handleSaveHubAddress = (e) => {
     e?.preventDefault();
     const formatted = `${hubDoor.trim() ? hubDoor.trim() + ', ' : ''}${hubVillage.trim()}, ${hubCity.trim()} - ${hubPincode.trim()}`;
-    const schoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || "Chennai");
-    const calculatedDist = calculateHaversineRoadDistance(hubCoords.lat, hubCoords.lng, schoolCoords.lat, schoolCoords.lng);
+    const schoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(parentProfile?.schoolName, parentProfile?.schoolDistrict || parentProfile?.addressDetails?.schoolDistrict || '');
+    const calculatedDist = (hubCoords?.lat && hubCoords?.lng && schoolCoords?.lat && schoolCoords?.lng)
+      ? calculateHaversineRoadDistance(hubCoords.lat, hubCoords.lng, schoolCoords.lat, schoolCoords.lng)
+      : 0;
 
     updateParentProfile({
       deliveryAddress: formatted,
@@ -1026,14 +1041,17 @@ export const ParentDashboard = () => {
 
     if (!navigator.geolocation) {
       setGpsStatus('fallback');
-      const fallbackLat = 13.0827;
-      const fallbackLng = 80.2707;
-      setLiveCoords({ lat: fallbackLat, lng: fallbackLng });
-      const dist = calculateHaversineRoadDistance(fallbackLat, fallbackLng, targetSchoolCoords.lat, targetSchoolCoords.lng);
-      setEmergencyDistance(dist);
-      setDetectedLocationName('Central Chennai (Device Network Pin)');
-      const addr = customBuildingNote.trim() ? `${customBuildingNote.trim()}, Central Chennai` : 'Central Chennai';
-      setEmergencyPickupAddress(addr);
+      if (parentProfile?.homeCoordinates?.lat && parentProfile?.homeCoordinates?.lng) {
+        setLiveCoords(parentProfile.homeCoordinates);
+        const dist = (targetSchoolCoords?.lat && targetSchoolCoords?.lng)
+          ? calculateHaversineRoadDistance(parentProfile.homeCoordinates.lat, parentProfile.homeCoordinates.lng, targetSchoolCoords.lat, targetSchoolCoords.lng)
+          : 0;
+        setEmergencyDistance(dist);
+        setDetectedLocationName(parentProfile.deliveryAddress || 'Registered Pickup Pin');
+        setEmergencyPickupAddress(parentProfile.deliveryAddress || '');
+      } else {
+        showToast('Geolocation not supported. Please enter address or pinpoint on map.', 'error');
+      }
       return;
     }
 
@@ -1046,7 +1064,9 @@ export const ParentDashboard = () => {
         setGpsAccuracy(acc);
         setGpsStatus('success');
 
-        const dist = calculateHaversineRoadDistance(lat, lng, targetSchoolCoords.lat, targetSchoolCoords.lng);
+        const dist = (targetSchoolCoords?.lat && targetSchoolCoords?.lng)
+          ? calculateHaversineRoadDistance(lat, lng, targetSchoolCoords.lat, targetSchoolCoords.lng)
+          : 0;
         setEmergencyDistance(dist);
 
         // Reverse geocode via OpenStreetMap Nominatim for human-readable street/area
@@ -1080,15 +1100,19 @@ export const ParentDashboard = () => {
       (err) => {
         console.warn('Live geolocation blocked or timeout:', err);
         setGpsStatus('fallback');
-        // Realistic device pin in Chennai
-        const fallbackLat = 13.0827;
-        const fallbackLng = 80.2707;
-        setLiveCoords({ lat: fallbackLat, lng: fallbackLng });
-        const dist = calculateHaversineRoadDistance(fallbackLat, fallbackLng, targetSchoolCoords.lat, targetSchoolCoords.lng);
-        setEmergencyDistance(dist);
-        setDetectedLocationName('Live Device Pin: Nungambakkam / Central Chennai');
-        const addr = customBuildingNote.trim() ? `${customBuildingNote.trim()}, Nungambakkam, Chennai` : 'Nungambakkam, Chennai';
-        setEmergencyPickupAddress(addr);
+        const fallbackLat = parentProfile?.homeCoordinates?.lat || null;
+        const fallbackLng = parentProfile?.homeCoordinates?.lng || null;
+        if (fallbackLat && fallbackLng && targetSchoolCoords?.lat && targetSchoolCoords?.lng) {
+          setLiveCoords({ lat: fallbackLat, lng: fallbackLng });
+          const dist = calculateHaversineRoadDistance(fallbackLat, fallbackLng, targetSchoolCoords.lat, targetSchoolCoords.lng);
+          setEmergencyDistance(dist);
+          const registeredAddr = parentProfile?.deliveryAddress || 'Registered Pickup Pin';
+          setDetectedLocationName(registeredAddr);
+          const addr = customBuildingNote.trim() ? `${customBuildingNote.trim()}, ${registeredAddr}` : registeredAddr;
+          setEmergencyPickupAddress(addr);
+        } else {
+          setDetectedLocationName('Enable browser GPS or use Pinpoint on Map');
+        }
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
@@ -1097,7 +1121,8 @@ export const ParentDashboard = () => {
   const handleCustomBuildingChange = (note) => {
     setCustomBuildingNote(note);
     if (addressType === 'custom') {
-      const base = detectedLocationName || `GPS (${liveCoords.lat.toFixed(4)}°, ${liveCoords.lng.toFixed(4)}°)`;
+      const coordFallback = liveCoords?.lat ? `GPS (${liveCoords.lat.toFixed(4)}°, ${liveCoords.lng.toFixed(4)}°)` : 'Custom Location';
+      const base = detectedLocationName || coordFallback;
       setEmergencyPickupAddress(note.trim() ? `${note.trim()}, ${base}` : base);
     }
   };
@@ -1107,7 +1132,9 @@ export const ParentDashboard = () => {
     setLiveCoords({ lat, lng });
     setDetectedLocationName(name);
     setGpsStatus('success');
-    const dist = calculateHaversineRoadDistance(lat, lng, targetSchoolCoords.lat, targetSchoolCoords.lng);
+    const dist = (targetSchoolCoords?.lat && targetSchoolCoords?.lng)
+      ? calculateHaversineRoadDistance(lat, lng, targetSchoolCoords.lat, targetSchoolCoords.lng)
+      : 0;
     setEmergencyDistance(dist);
     const addr = customBuildingNote.trim() ? `${customBuildingNote.trim()}, ${name}` : name;
     setEmergencyPickupAddress(addr);
@@ -1126,9 +1153,14 @@ export const ParentDashboard = () => {
   const emergencyPlatformPayout = emergencyTotalPrice - emergencyRiderPayout;
 
   const handleQuickFoodReady = () => {
-    const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || { lat: 13.0827, lng: 80.2707 };
-    const schoolCoords = parentProfile?.schoolCoordinates || targetSchoolCoords || { lat: 13.0475, lng: 80.2588 };
-    const distKm = autoDistance || 3.5;
+    if (!parentProfile?.deliveryAddress || !parentProfile?.schoolName) {
+      showToast('Please add your home pickup address and child’s school in Parent Details first.', 'error');
+      setActiveTab('parent-details');
+      return;
+    }
+    const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null;
+    const schoolCoords = parentProfile?.schoolCoordinates || targetSchoolCoords || null;
+    const distKm = autoDistance || parentProfile?.distanceKm || 0;
     const extraKm = Math.max(0, distKm - 3.0);
     const calculatedPrice = hasActiveSubscription 
       ? (parentProfile?.dailyRate || (40 + Math.round(extraKm * 8)))
@@ -1136,16 +1168,16 @@ export const ParentDashboard = () => {
 
     createOrder({
       parentName: parentProfile?.parentName || 'Parent',
-      parentPhone: "+91 94441 55667",
-      studentName: parentProfile?.studentName || "Student",
-      schoolName: parentProfile?.schoolName || "Neelan Matriculation Higher Secondary School",
-      schoolMapsLink: parentProfile?.schoolMapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((parentProfile?.schoolName || 'School') + ', Tamil Nadu')}`,
+      parentPhone: parentProfile?.parentPhone || '',
+      studentName: parentProfile?.studentName || 'Student',
+      schoolName: parentProfile.schoolName,
+      schoolMapsLink: parentProfile?.schoolMapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parentProfile.schoolName + ', Tamil Nadu')}`,
       schoolCoordinates: schoolCoords,
       homeCoordinates: homeCoords,
-      classDept: parentProfile?.studentClass || "Class 6-A",
-      lunchTime: parentProfile?.lunchTime || "12:30 PM",
-      pickupAddress: parentProfile?.deliveryAddress || emergencyPickupAddress,
-      deliveryAddress: `${parentProfile?.schoolName || 'School'} Gate`,
+      classDept: parentProfile?.studentClass || '',
+      lunchTime: parentProfile?.lunchTime || '12:30 PM',
+      pickupAddress: parentProfile.deliveryAddress,
+      deliveryAddress: `${parentProfile.schoolName} Gate`,
       distanceKm: distKm,
       price: calculatedPrice,
       paymentMode: hasActiveSubscription ? 'monthly' : 'daily'
@@ -1154,24 +1186,36 @@ export const ParentDashboard = () => {
 
   const handleEmergencySubmit = (e) => {
     e.preventDefault();
+    if (!parentProfile?.schoolName) {
+      showToast('Please set your child’s school under Parent Details before dispatching.', 'error');
+      setActiveTab('parent-details');
+      return;
+    }
 
     // Construct the complete, comprehensive address for the rider
+    const coordTag = liveCoords?.lat && liveCoords?.lng ? `[GPS: ${liveCoords.lat.toFixed(4)}°N, ${liveCoords.lng.toFixed(4)}°E]` : null;
     const fullPickupDetails = addressType === 'home'
-      ? (parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai')
+      ? (parentProfile?.deliveryAddress || '')
       : [
           customBuildingNote.trim() ? `Door/Floor: ${customBuildingNote.trim()}` : null,
-          detectedLocationName || 'Chennai',
-          `[GPS: ${liveCoords.lat.toFixed(4)}°N, ${liveCoords.lng.toFixed(4)}°E]`
+          detectedLocationName || null,
+          coordTag
         ].filter(Boolean).join(' • ');
+
+    if (!fullPickupDetails) {
+      showToast('Please enter or detect a pickup location before dispatching.', 'error');
+      return;
+    }
 
     createOrder({
       parentName: `${parentProfile?.parentName || 'Parent'} (Emergency Solo)`,
-      parentPhone: "+91 94441 55667",
+      parentPhone: parentProfile?.parentPhone || '',
       studentName: parentProfile?.studentName || 'Student',
-      schoolName: parentProfile?.schoolName || 'Neelan Matriculation Higher Secondary School',
-      schoolMapsLink: parentProfile?.schoolMapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((parentProfile?.schoolName || 'School') + ', Tamil Nadu')}`,
+      schoolName: parentProfile.schoolName,
+      schoolMapsLink: parentProfile?.schoolMapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parentProfile.schoolName + ', Tamil Nadu')}`,
       schoolCoordinates: parentProfile?.schoolCoordinates || targetSchoolCoords,
-      classDept: parentProfile?.studentClass || 'Class 6-A',
+      homeCoordinates: addressType === 'custom' ? liveCoords : (parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates),
+      classDept: parentProfile?.studentClass || '',
       lunchTime: parentProfile?.lunchTime || '12:30 PM',
       pickupAddress: fullPickupDetails,
       landmark: customBuildingNote.trim(),
@@ -1199,12 +1243,12 @@ export const ParentDashboard = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-base)', padding: '40px 0 80px' }}>
+    <div style={{ minHeight: '100dvh', background: 'var(--bg-base)', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
       <div className="noise-overlay" />
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         
         {/* Hero Section */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 64, alignItems: 'center', marginBottom: 60, marginTop: 20 }}>
+        <div className="lm-hero-grid" style={{ marginBottom: 'clamp(32px, 5vw, 60px)', marginTop: 16 }}>
           {/* Left Text */}
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
@@ -1276,7 +1320,7 @@ export const ParentDashboard = () => {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '1.25rem', fontWeight: 900, color: darkMode ? '#FEFEFE' : '#0F172A', letterSpacing: '-0.01em' }}>
-                        {parentProfile?.studentName || 'Student'}
+                        {parentProfile?.studentName || 'Not Enrolled'}
                       </span>
                       <span style={{
                         background: 'rgba(249,115,22,0.14)',
@@ -1288,7 +1332,7 @@ export const ParentDashboard = () => {
                         borderRadius: 8,
                         letterSpacing: '0.04em',
                       }}>
-                        {parentProfile?.studentClass || 'Class 9-B'}
+                        {parentProfile?.studentClass || 'Not Set'}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.72rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', marginTop: 2 }}>
@@ -1339,7 +1383,7 @@ export const ParentDashboard = () => {
                       Date of Birth (DOB)
                     </div>
                     <div style={{ fontSize: '0.86rem', fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A', fontFamily: 'monospace', letterSpacing: '0.04em' }}>
-                      {parentProfile?.studentDob || '14-08-2011'}
+                      {parentProfile?.studentDob || 'Not Provided'}
                     </div>
                   </div>
                 </div>
@@ -1453,26 +1497,55 @@ export const ParentDashboard = () => {
                         Active Subscription Pass
                       </div>
                       <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#10B981' }}>
-                        {parentProfile?.subscriptionPlan || 'Monthly Active User'}
+                        {parentProfile?.subscriptionPlan || 'No Active Pass'}
                       </div>
                     </div>
                   </div>
-                  <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.15)', padding: '2px 8px', borderRadius: 6 }}>
-                    ✓ 100% COVERED
+                  <span style={{ fontSize: '0.66rem', fontWeight: 800, color: hasActiveSubscription ? '#10B981' : '#F59E0B', background: hasActiveSubscription ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)', padding: '2px 8px', borderRadius: 6 }}>
+                    {hasActiveSubscription ? '✓ 100% COVERED' : 'SELECT A PASS'}
                   </span>
                 </div>
               </div>
+
+              {/* Banner / Action: Prompt Google/incomplete accounts to finish Child, Mobile OTP & School setup */}
+              {!isParentProfileEnrolled(parentProfile) && (
+                <button
+                  type="button"
+                  data-testid="complete-enrollment-btn"
+                  onClick={() => openLogin('parent')}
+                  style={{
+                    width: '100%',
+                    background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
+                    border: 'none',
+                    borderRadius: 14,
+                    padding: '12px 16px',
+                    color: '#FFFFFF',
+                    fontSize: '0.84rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    boxShadow: '0 8px 22px rgba(249, 115, 22, 0.35)',
+                    marginTop: 4,
+                  }}
+                >
+                  <span>📝 Complete Child, Mobile & School Enrollment</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
 
               {/* Action: School Transfer / Class Update Pill */}
               <button
                 type="button"
                 onClick={() => {
-                  const currentClass = parentProfile?.studentClass || 'Class 9-B';
+                  const currentClass = parentProfile?.studentClass || '';
                   const parts = currentClass.split('-');
-                  const grade = parts[0] || 'Class 9';
-                  const sec = parts[1] || 'B';
+                  const grade = parts[0] || 'Class 6';
+                  const sec = parts[1] || 'A';
                   setEditSchoolForm({
-                    studentGrade: GRADE_OPTIONS.includes(grade) ? grade : 'Class 9',
+                    studentGrade: GRADE_OPTIONS.includes(grade) ? grade : 'Class 6',
                     studentSection: SECTION_OPTIONS.includes(sec) ? sec : 'Other / Custom',
                     customSection: SECTION_OPTIONS.includes(sec) ? '' : sec,
                     schoolName: parentProfile?.schoolName || '',
@@ -1683,7 +1756,7 @@ export const ParentDashboard = () => {
                 <Home size={13} color="#F97316" strokeWidth={2.4} />
                 <span>Pickup Hub:</span>
                 <span style={{ textDecoration: 'underline', color: darkMode ? '#FFF' : '#0F172A' }}>
-                  {hubVillage || parentProfile?.addressDetails?.areaVillage || 'Anna Nagar East'} ({parentProfile?.distanceKm || 3.5} km)
+                  {hubVillage || parentProfile?.addressDetails?.areaVillage || 'Add Pickup Address'}{parentProfile?.distanceKm ? ` (${parentProfile.distanceKm} km)` : ''}
                 </span>
                 <ArrowRight size={12} strokeWidth={2.6} />
               </button>
@@ -1927,7 +2000,7 @@ export const ParentDashboard = () => {
             </div>
 
             {/* Two-col: tracker + sidebar */}
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 26, alignItems: 'start' }}>
+            <div className="lm-split-2-1">
               <div id="live-orders-tracking-section" className="reveal-left">
                 {!hasActiveSubscription ? (
                   <div style={{
@@ -2050,10 +2123,10 @@ export const ParentDashboard = () => {
                     </div>
                     <div>
                       <div style={{ color: darkMode ? 'white' : '#1A120B', fontWeight: 800, fontSize: '1.25rem', marginBottom: 6 }}>
-                        Pass Active: {parentProfile?.subscriptionPlan || 'Monthly Active User'}
+                        Pass Active: {parentProfile?.subscriptionPlan || 'Active Lunch Pass'}
                       </div>
                       <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', maxWidth: 460, lineHeight: 1.55 }}>
-                        Today's hot tiffin pickup is scheduled at <strong>11:30 AM</strong> for {parentProfile?.schoolName}. When your child's tiffin is packed and warm, tap below to summon your assigned driver Ramesh Kumar!
+                        Today's hot tiffin pickup is scheduled for <strong>{parentProfile?.lunchTime || '12:30 PM'}</strong> delivery to {parentProfile?.schoolName || 'your registered school'}. When your child's tiffin is packed and warm, tap below to summon a nearby verified driver partner!
                       </div>
                     </div>
 
@@ -2155,7 +2228,7 @@ export const ParentDashboard = () => {
                       border: darkMode ? '1px solid rgba(245,158,11,0.3)' : '1px solid #FDE68A',
                       fontSize: '0.7rem', fontWeight: 800, padding: '3px 9px', borderRadius: 20
                     }}>
-                      {(parentProfile?.studentClass || 'Class 9-B').toUpperCase()}
+                      {(parentProfile?.studentClass || 'Not Set').toUpperCase()}
                     </span>
                   </div>
 
@@ -2165,7 +2238,7 @@ export const ParentDashboard = () => {
                       {
                         emoji: '👦',
                         label: 'Student Name',
-                        value: parentProfile?.studentName || 'Student',
+                        value: parentProfile?.studentName || 'Not Enrolled',
                         labelColor: darkMode ? '#93C5FD' : '#2563EB',
                         iconBg: darkMode ? 'rgba(59,130,246,0.15)' : '#EFF6FF',
                         borderClr: darkMode ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.2)',
@@ -2174,7 +2247,7 @@ export const ParentDashboard = () => {
                       {
                         emoji: '🏫',
                         label: 'School Destination',
-                        value: parentProfile?.schoolName || 'DAV Higher Secondary School',
+                        value: parentProfile?.schoolName || 'Not Set',
                         labelColor: darkMode ? '#6EE7B7' : '#059669',
                         iconBg: darkMode ? 'rgba(16,185,129,0.15)' : '#ECFDF5',
                         borderClr: darkMode ? 'rgba(16,185,129,0.25)' : 'rgba(16,185,129,0.2)',
@@ -2183,7 +2256,7 @@ export const ParentDashboard = () => {
                       {
                         emoji: '📚',
                         label: 'Class & Roll No',
-                        value: `${parentProfile?.studentClass || 'Class 9-B'} • Roll No: ${parentProfile?.rollNo || '14'}`,
+                        value: `${parentProfile?.studentClass || 'Not Set'}${parentProfile?.rollNo ? ` • Roll No: ${parentProfile.rollNo}` : ''}`,
                         labelColor: darkMode ? '#D8B4FE' : '#7C3AED',
                         iconBg: darkMode ? 'rgba(168,85,247,0.15)' : '#FAF5FF',
                         borderClr: darkMode ? 'rgba(168,85,247,0.25)' : 'rgba(168,85,247,0.2)',
@@ -2202,7 +2275,7 @@ export const ParentDashboard = () => {
                       {
                         emoji: '🚪',
                         label: 'Gate / Reception',
-                        value: parentProfile?.receptionGate || 'Gate 2 Staff / Security Office',
+                        value: parentProfile?.receptionGate || 'School Gate / Reception Desk',
                         labelColor: darkMode ? '#F472B6' : '#E11D48',
                         iconBg: darkMode ? 'rgba(244,63,94,0.15)' : '#FFF1F2',
                         borderClr: darkMode ? 'rgba(244,63,94,0.25)' : 'rgba(244,63,94,0.2)',
@@ -2488,13 +2561,13 @@ export const ParentDashboard = () => {
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                     color: darkMode ? '#FFF' : '#0F172A', fontWeight: 800, fontSize: '0.96rem'
                   }}>
-                    <span>{parentProfile?.schoolName || 'DAV Higher Secondary School'}</span>
+                    <span>{parentProfile?.schoolName || 'School Not Set'}</span>
                     <span style={{ fontSize: '0.74rem', color: '#F97316', fontWeight: 700 }}>School Gate Drop</span>
                   </div>
                 </div>
 
                 {/* Locked Class & Bell Time Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                <div className="lm-grid-2-compact">
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                       <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase' }}>
@@ -2508,7 +2581,7 @@ export const ParentDashboard = () => {
                       borderRadius: 14, padding: '12px 16px',
                       color: darkMode ? '#FFF' : '#0F172A', fontWeight: 800, fontSize: '0.92rem'
                     }}>
-                      {parentProfile?.studentClass || 'Class 9-B'}
+                      {parentProfile?.studentClass || 'Not Set'}
                     </div>
                   </div>
 
@@ -2562,13 +2635,13 @@ export const ParentDashboard = () => {
 
                 {/* Home vs Custom Address Toggle */}
                 {/* Home vs Custom Live GPS Address Toggle */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="lm-grid-2-compact">
                   <button
                     type="button"
                     onClick={() => {
                       setAddressType('home');
-                      setEmergencyPickupAddress(parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai');
-                      setEmergencyDistance(3.5);
+                      setEmergencyPickupAddress(parentProfile?.deliveryAddress || '');
+                      setEmergencyDistance(parentProfile?.distanceKm || 0);
                     }}
                     style={{
                       background: addressType === 'home' 
@@ -2627,11 +2700,11 @@ export const ParentDashboard = () => {
                         Registered Home Pickup Location
                       </div>
                       <div style={{ fontSize: '0.98rem', fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A' }}>
-                        {parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai'}
+                        {parentProfile?.deliveryAddress || 'No home address registered — please add in Parent Details'}
                       </div>
                     </div>
-                    <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.1)', padding: '4px 10px', borderRadius: 8 }}>
-                      ✓ Auto-Selected Home (3.5 km)
+                    <span style={{ fontSize: '0.74rem', fontWeight: 800, color: parentProfile?.deliveryAddress ? '#10B981' : '#F59E0B', background: parentProfile?.deliveryAddress ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.12)', padding: '4px 10px', borderRadius: 8 }}>
+                      {parentProfile?.deliveryAddress ? `✓ Home Pin (${parentProfile?.distanceKm || 0} km)` : 'Address Required'}
                     </span>
                   </div>
                 ) : (
@@ -2674,7 +2747,7 @@ export const ParentDashboard = () => {
                             Detected Coordinates:
                           </span>
                           <span style={{ fontSize: '0.78rem', color: '#F97316', fontWeight: 800, fontFamily: 'monospace' }}>
-                            {liveCoords.lat.toFixed(4)}° N, {liveCoords.lng.toFixed(4)}° E
+                            {liveCoords?.lat && liveCoords?.lng ? `${liveCoords.lat.toFixed(4)}° N, ${liveCoords.lng.toFixed(4)}° E` : 'Not Acquired'}
                           </span>
                         </div>
                         <div style={{ fontSize: '0.94rem', fontWeight: 800, color: darkMode ? '#FEFEFE' : '#0F172A' }}>
@@ -2804,11 +2877,11 @@ export const ParentDashboard = () => {
                   </div>
 
                   <div style={{ fontSize: '0.84rem', color: darkMode ? '#E2E8F0' : '#1E293B', fontWeight: 700, lineHeight: 1.5 }}>
-                    📍 <strong>From (Live Pickup):</strong> {addressType === 'home' ? (parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai') : (detectedLocationName || 'Live GPS Coordinates')}
-                    {addressType === 'custom' && <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> ({liveCoords.lat.toFixed(4)}°, {liveCoords.lng.toFixed(4)}°)</span>}
+                    📍 <strong>From (Live Pickup):</strong> {addressType === 'home' ? (parentProfile?.deliveryAddress || 'No Home Address Set') : (detectedLocationName || 'Live GPS Coordinates')}
+                    {addressType === 'custom' && liveCoords?.lat && liveCoords?.lng && <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> ({liveCoords.lat.toFixed(4)}°, {liveCoords.lng.toFixed(4)}°)</span>}
                     <br />
-                    🏫 <strong>To Destination:</strong> {parentProfile?.schoolName || targetSchoolCoords?.name || 'DAV Higher Secondary School'}
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> ({targetSchoolCoords.lat.toFixed(4)}°, {targetSchoolCoords.lng.toFixed(4)}°)</span>
+                    🏫 <strong>To Destination:</strong> {parentProfile?.schoolName || targetSchoolCoords?.name || 'School Not Set'}
+                    {targetSchoolCoords?.lat && targetSchoolCoords?.lng && <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}> ({targetSchoolCoords.lat.toFixed(4)}°, {targetSchoolCoords.lng.toFixed(4)}°)</span>}
                   </div>
 
                   <div style={{
@@ -2892,7 +2965,7 @@ export const ParentDashboard = () => {
                   </div>
 
                   {/* Dual split cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="lm-grid-2-compact">
                     {/* Rider Share */}
                     <div style={{
                       background: darkMode ? 'rgba(249,115,22,0.1)' : '#FFF7ED',
@@ -3045,7 +3118,7 @@ export const ParentDashboard = () => {
                     </span>
                   </div>
                   <div style={{ fontSize: '1.1rem', fontWeight: 900, color: darkMode ? '#FFF' : '#1A120B' }}>
-                    {parentProfile?.deliveryAddress || 'Anna Nagar East, Chennai'} ➔ <span style={{ color: '#F97316' }}>{parentProfile?.schoolName || 'DAV Higher Secondary School'}</span>
+                    {parentProfile?.deliveryAddress || 'Home Address Not Set'} ➔ <span style={{ color: '#F97316' }}>{parentProfile?.schoolName || 'School Not Set'}</span>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
                     Live Corridor Distance: <strong style={{ color: '#F97316' }}>{autoDistance} km</strong> • {autoDistance <= 3.0 ? '0–3.0 km included in all pass base rates' : '+ ' + (autoDistance - 3.0).toFixed(1) + ' km extra distance at ₹8/km (+₹' + Math.round((autoDistance - 3.0) * 8) + '/day)'}
@@ -3310,7 +3383,7 @@ export const ParentDashboard = () => {
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               flexWrap: 'wrap', gap: 16
             }}>
-              <div style={{ minWidth: 280, flex: 1 }}>
+              <div style={{ minWidth: 'min(100%, 260px)', flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <span style={{ fontSize: '1.3rem' }}>⚡</span>
                   <span style={{ fontSize: '0.74rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#EA580C' }}>
@@ -3461,7 +3534,7 @@ export const ParentDashboard = () => {
             </div>
 
             {/* Two-Column Responsive Layout */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 24 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 24 }}>
               
               {/* Left Column: Verified Family Profile & School Enrollment */}
               <div style={{
@@ -3511,11 +3584,11 @@ export const ParentDashboard = () => {
                         Mobile Number
                       </span>
                       <span style={{ fontSize: '0.96rem', fontWeight: 800, fontFamily: 'monospace', color: 'var(--text-heading)' }}>
-                        +91 94441 55667
+                        {parentProfile?.parentPhone ? `+91 ${parentProfile.parentPhone}` : 'Not Provided'}
                       </span>
                     </div>
                     <span style={{ background: 'rgba(16,185,129,0.12)', color: '#059669', fontSize: '0.7rem', fontWeight: 800, padding: '3px 8px', borderRadius: 6 }}>
-                      ✓ SMS OTP Enabled
+                      {parentProfile?.parentPhone ? '✓ SMS OTP Enabled' : 'Phone Pending'}
                     </span>
                   </div>
 
@@ -3536,7 +3609,7 @@ export const ParentDashboard = () => {
                         Date of Birth (DOB)
                       </span>
                       <span style={{ fontSize: '0.94rem', fontWeight: 900, fontFamily: 'monospace', color: 'var(--text-heading)' }}>
-                        📅 {parentProfile?.studentDob || '14-08-2011'}
+                        📅 {parentProfile?.studentDob || 'Not Provided'}
                       </span>
                     </div>
                     <span style={{ background: 'rgba(239,68,68,0.1)', color: '#DC2626', fontSize: '0.68rem', fontWeight: 800, padding: '3px 8px', borderRadius: 6 }}>
@@ -3563,21 +3636,21 @@ export const ParentDashboard = () => {
                       </button>
                     </div>
                     <div style={{ fontSize: '0.96rem', fontWeight: 900, color: 'var(--text-heading)' }}>
-                      🏫 {parentProfile?.schoolName || 'DAV Higher Secondary School'}
+                      🏫 {parentProfile?.schoolName || 'School Not Set'}
                     </div>
                     <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#F97316', marginTop: 4 }}>
-                      Class: {parentProfile?.studentClass || 'Class 9-B'} • Lunch: {parentProfile?.lunchTime || '12:30 PM'}
+                      Class: {parentProfile?.studentClass || 'Not Set'} • Lunch: {parentProfile?.lunchTime || '12:30 PM'}
                     </div>
                   </div>
 
                   {/* Reception Gate & Subscription Pass */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div className="lm-grid-2-compact">
                     <div style={{ background: darkMode ? 'rgba(0,0,0,0.25)' : '#FFFFFF', padding: '10px 12px', borderRadius: 12, border: darkMode ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E2E8F0' }}>
                       <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', display: 'block', marginBottom: 2 }}>
                         Drop Gate
                       </span>
                       <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-heading)' }}>
-                        {parentProfile?.receptionGate || 'Gate 2 Security'}
+                        {parentProfile?.receptionGate || 'School Gate Reception'}
                       </span>
                     </div>
 
@@ -3585,8 +3658,8 @@ export const ParentDashboard = () => {
                       <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', display: 'block', marginBottom: 2 }}>
                         Active Plan
                       </span>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#059669' }}>
-                        {parentProfile?.subscriptionPlan?.split('(')[0]?.trim() || '20-Day Premium VIP'}
+                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: hasActiveSubscription ? '#059669' : 'var(--text-muted)' }}>
+                        {parentProfile?.subscriptionPlan?.split('(')[0]?.trim() || 'No Active Pass'}
                       </span>
                     </div>
                   </div>
@@ -3648,7 +3721,7 @@ export const ParentDashboard = () => {
                     padding: '4px 10px',
                     borderRadius: 8
                   }}>
-                    🚗 {parentProfile?.distanceKm || 3.5} km to School
+                    🚗 {parentProfile?.distanceKm || 0} km to School
                   </span>
                 </div>
 
@@ -3701,7 +3774,7 @@ export const ParentDashboard = () => {
                         Detected Coordinates:
                       </span>
                       <span style={{ fontSize: '0.78rem', color: '#F97316', fontWeight: 800, fontFamily: 'monospace' }}>
-                        {hubCoords.lat.toFixed(4)}° N, {hubCoords.lng.toFixed(4)}° E
+                        {hubCoords?.lat && hubCoords?.lng ? `${hubCoords.lat.toFixed(4)}° N, ${hubCoords.lng.toFixed(4)}° E` : 'Not Pinned Yet'}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.94rem', fontWeight: 800, color: darkMode ? '#FEFEFE' : '#0F172A' }}>
@@ -3720,7 +3793,7 @@ export const ParentDashboard = () => {
                         color: 'var(--text-heading)',
                         lineHeight: 1.4
                       }}>
-                        {Math.abs(hubCoords.lat - (parentProfile?.homeCoordinates?.lat || 13.0827)) < 0.005 && Math.abs(hubCoords.lng - (parentProfile?.homeCoordinates?.lng || 80.2707)) < 0.005 ? (
+                        {hubCoords?.lat && parentProfile?.homeCoordinates?.lat && Math.abs(hubCoords.lat - parentProfile.homeCoordinates.lat) < 0.005 && Math.abs(hubCoords.lng - parentProfile.homeCoordinates.lng) < 0.005 ? (
                           <span style={{ color: '#10B981', fontWeight: 700 }}>
                             ✓ Live device GPS matches your registered signup location! Please verify on Google Maps to confirm accuracy, then save as your permanent coordinates.
                           </span>
@@ -3737,7 +3810,7 @@ export const ParentDashboard = () => {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${hubCoords.lat},${hubCoords.lng}`}
+                        href={hubCoords?.lat && hubCoords?.lng ? `https://www.google.com/maps/search/?api=1&query=${hubCoords.lat},${hubCoords.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(hubLocality || 'Tamil Nadu')}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
@@ -3890,7 +3963,7 @@ export const ParentDashboard = () => {
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 10, alignItems: 'end' }}>
+                  <div className="lm-grid-3-compact">
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <label style={{
                         display: 'flex', alignItems: 'center',
@@ -3991,8 +4064,10 @@ export const ParentDashboard = () => {
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12
                 }}>
                   {(() => {
-                    const corridorKm = calculateHaversineRoadDistance(hubCoords.lat, hubCoords.lng, targetSchoolCoords.lat, targetSchoolCoords.lng);
-                    const transitMin = Math.max(8, Math.round(corridorKm * 3.2 + 3));
+                    const corridorKm = (hubCoords?.lat && hubCoords?.lng && targetSchoolCoords?.lat && targetSchoolCoords?.lng)
+                      ? calculateHaversineRoadDistance(hubCoords.lat, hubCoords.lng, targetSchoolCoords.lat, targetSchoolCoords.lng)
+                      : 0;
+                    const transitMin = corridorKm > 0 ? Math.max(8, Math.round(corridorKm * 3.2 + 3)) : 0;
                     const isWithinBase = corridorKm <= 3.0;
                     return (
                       <div>
@@ -4000,8 +4075,9 @@ export const ParentDashboard = () => {
                           Calculated Corridor Distance
                         </span>
                         <span style={{ fontSize: '0.98rem', fontWeight: 900, color: 'var(--text-heading)' }}>
-                          🚗 {corridorKm} km road route to {parentProfile?.schoolName || 'School'}
+                          {corridorKm > 0 ? `🚗 ${corridorKm} km road route to ${parentProfile?.schoolName || 'School'}` : 'Set home pin & school to compute route distance'}
                         </span>
+                        {corridorKm > 0 && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                           <span style={{ fontSize: '0.73rem', color: '#10B981', fontWeight: 800 }}>
                             ⚡ ~{transitMin} mins scooter transit SLA
@@ -4010,11 +4086,13 @@ export const ParentDashboard = () => {
                             • {isWithinBase ? '0-3.0 km included in base rate (₹0 distance fee)' : `+${(corridorKm - 3.0).toFixed(1)} km extra distance (+₹${Math.round((corridorKm - 3.0) * 8)}/day)`}
                           </span>
                         </div>
+                        )}
                       </div>
                     );
                   })()}
 
                   {(() => {
+                    if (!hubCoords?.lat || !hubCoords?.lng || !targetSchoolCoords?.lat || !targetSchoolCoords?.lng) return null;
                     const shortest = getShortestCorridorVector(hubCoords.lat, hubCoords.lng, targetSchoolCoords.lat, targetSchoolCoords.lng, 2.4);
                     return (
                       <a
@@ -4091,10 +4169,10 @@ export const ParentDashboard = () => {
                   border: darkMode ? '1.5px solid rgba(249,115,22,0.4)' : '1.5px solid #E2E8F0',
                   borderRadius: 24,
                   maxWidth: 620, width: '100%',
-                  padding: '28px',
+                  padding: 'clamp(18px, 3.5vw, 28px)',
                   boxShadow: '0 25px 60px rgba(0,0,0,0.5)',
                   display: 'flex', flexDirection: 'column', gap: 18,
-                  maxHeight: '90vh', overflowY: 'auto'
+                  maxHeight: '90dvh', overflowY: 'auto'
                 }}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -4137,7 +4215,7 @@ export const ParentDashboard = () => {
                     <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 8 }}>
                       What would you like to update? *
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                    <div className="lm-grid-3-equal">
                       <button
                         type="button"
                         onClick={() => setChangeScope('home')}
@@ -4193,7 +4271,7 @@ export const ParentDashboard = () => {
                     <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 6 }}>
                       Reason for Change of Address *
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 8 }}>
+                    <div className="lm-grid-2-weighted-reason">
                       <select
                         value={changeReason}
                         onChange={(e) => setChangeReason(e.target.value)}
@@ -4277,6 +4355,7 @@ export const ParentDashboard = () => {
                             <Crosshair size={11} />
                             <span>Pinpoint on Map</span>
                           </button>
+                          {newCoords?.lat && newCoords?.lng && (
                           <a
                             href={`https://www.google.com/maps/search/?api=1&query=${newCoords.lat},${newCoords.lng}`}
                             target="_blank"
@@ -4288,6 +4367,7 @@ export const ParentDashboard = () => {
                           >
                             Verify Pin on Map ↗
                           </a>
+                          )}
                         </div>
                       </div>
 
@@ -4312,7 +4392,7 @@ export const ParentDashboard = () => {
                         />
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 8, alignItems: 'end' }}>
+                      <div className="lm-grid-3-compact">
                         <div>
                           <label style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 4, height: 18, whiteSpace: 'nowrap' }}>
                             Area / Locality *
@@ -4410,16 +4490,18 @@ export const ParentDashboard = () => {
 
                   {/* Real-time Calculated Road Distance Preview */}
                   {(() => {
-                    const previewTargetSchool = (changeScope === 'school' || changeScope === 'both') ? newSchoolName : (parentProfile?.schoolName || 'DAV Higher Secondary School');
-                    const schoolCoords = lookupTnSchoolCoordinates(previewTargetSchool, newSchoolDistrict);
+                    const previewTargetSchool = (changeScope === 'school' || changeScope === 'both') ? newSchoolName : (parentProfile?.schoolName || '');
+                    const schoolCoords = previewTargetSchool ? lookupTnSchoolCoordinates(previewTargetSchool, newSchoolDistrict) : null;
                     let previewOrigin = (changeScope === 'home' || changeScope === 'both') ? newCoords : hubCoords;
-                    if (changeScope === 'school') {
+                    if (changeScope === 'school' && previewOrigin?.lat && schoolCoords?.lat) {
                       const rawCheck = calculateHaversineRoadDistance(previewOrigin.lat, previewOrigin.lng, schoolCoords.lat, schoolCoords.lng);
                       if (rawCheck > 5.0) {
                         previewOrigin = getDistrictResidentialHub(newSchoolDistrict, schoolCoords).coordinates;
                       }
                     }
-                    const calcKm = calculateHaversineRoadDistance(previewOrigin.lat, previewOrigin.lng, schoolCoords.lat, schoolCoords.lng);
+                    const calcKm = (previewOrigin?.lat && previewOrigin?.lng && schoolCoords?.lat && schoolCoords?.lng)
+                      ? calculateHaversineRoadDistance(previewOrigin.lat, previewOrigin.lng, schoolCoords.lat, schoolCoords.lng)
+                      : 0;
 
                     return (
                       <div style={{
@@ -4556,10 +4638,12 @@ export const ParentDashboard = () => {
                   // Recalculate distance and wallet credit upon school change
                   const schoolDistrict = parentProfile?.schoolDistrict || (newSchool.toLowerCase().includes('chengal') ? 'Chengalpattu' : 'Chennai');
                   const newSchoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(newSchool, schoolDistrict);
-                  const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || { lat: 13.0827, lng: 80.2707 };
-                  const newDist = calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, newSchoolCoords.lat, newSchoolCoords.lng);
-                  const oldDist = parentProfile?.distanceKm || 3.5;
-                  const remainingDays = parentProfile?.passRemainingDays || 20;
+                  const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null;
+                  const newDist = (homeCoords?.lat && homeCoords?.lng && newSchoolCoords?.lat && newSchoolCoords?.lng)
+                    ? calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, newSchoolCoords.lat, newSchoolCoords.lng)
+                    : (parentProfile?.distanceKm || 0);
+                  const oldDist = parentProfile?.distanceKm || 0;
+                  const remainingDays = parentProfile?.passRemainingDays || 0;
 
                   const oldSurcharge = Math.max(0, oldDist - 3.0) * 8;
                   const newSurcharge = Math.max(0, newDist - 3.0) * 8;
@@ -4622,7 +4706,7 @@ export const ParentDashboard = () => {
                           Student Identity & DOB (Permanent)
                         </div>
                         <div style={{ color: 'var(--text-heading)', fontSize: '0.98rem', fontWeight: 900 }}>
-                          {parentProfile?.studentName || 'Student'} • <span style={{ color: '#F97316', fontSize: '0.84rem', fontWeight: 800 }}>DOB: {parentProfile?.studentDob || '14 Aug 2011'}</span>
+                          {parentProfile?.studentName || 'Not Enrolled'} • <span style={{ color: '#F97316', fontSize: '0.84rem', fontWeight: 800 }}>DOB: {parentProfile?.studentDob || 'Not Provided'}</span>
                         </div>
                       </div>
                     </div>
@@ -4642,7 +4726,7 @@ export const ParentDashboard = () => {
                   </div>
 
                   {/* Grade / Standard & Section Dropdowns */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 12 }}>
+                  <div className="lm-grid-2-weighted-md">
                     <div>
                       <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
                         Grade / Standard *

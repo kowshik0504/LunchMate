@@ -1,7 +1,7 @@
 /**
  * Tamil Nadu 38 Administrative Districts & Comprehensive Master Schools Registry (Updated 2026)
- * Complete master directory of Matriculation, State Board, Government / Model, Anglo-Indian, and CBSE schools.
- * Total Verified Schools: 776 across all 38 districts with area-wise geographic coverage.
+ * Complete master directory of Matriculation, State Board, Government / Model, Anglo-Indian, ICSE, and CBSE schools.
+ * Instant built-in curated core + full 61,000+ UDISE, CBSE SARAS & CISCE state-wide district chunks loaded on demand.
  */
 
 export const TN_DISTRICTS_2026 = [
@@ -6631,10 +6631,150 @@ export const getAreasForDistrict = (district) => {
   return ['All Areas', ...Array.from(areaSet).sort()];
 };
 
+const LOADED_DISTRICTS = new Set();
+const DISTRICT_LOAD_PROMISES = {};
+let FULL_ALL_PROMISE = null;
+let REGISTRY_META = null;
+let META_PROMISE = null;
+let TOTAL_REGISTRY_COUNT = 61060;
+
+const normalizeBoardLabel = (rawBoard = 'State Board', schoolName = '') => {
+  const name = String(schoolName || '');
+  if (/\bc\.?b\.?s\.?e\b/i.test(name) || /\bkendriya vidyalaya\b/i.test(name) || /\bjawahar navodaya\b/i.test(name)) {
+    return 'CBSE';
+  }
+  if (/\b(icse|cisce)\b/i.test(name)) {
+    return 'ICSE';
+  }
+  if (/\bmatriculation\b/i.test(name)) {
+    return 'Matriculation';
+  }
+  return rawBoard || 'State Board';
+};
+
+const resolveCanonicalDistrict = (district) => {
+  const normalized = (district || '').trim();
+  if (!normalized) return 'Chennai';
+  const exact = TN_DISTRICTS_2026.find(d => d.toLowerCase() === normalized.toLowerCase());
+  if (exact) return exact;
+  const partial = TN_DISTRICTS_2026.find(d => d.toLowerCase().includes(normalized.toLowerCase()));
+  return partial || normalized;
+};
+
+export const getDistrictSlug = (district) =>
+  resolveCanonicalDistrict(district)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
+export const isDistrictLoaded = (district) => LOADED_DISTRICTS.has(resolveCanonicalDistrict(district));
+
+export const loadRegistryMeta = async () => {
+  if (REGISTRY_META) return REGISTRY_META;
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (!META_PROMISE) {
+    META_PROMISE = fetch('/data/schools/meta.json')
+      .then(res => (res.ok ? res.json() : null))
+      .then(meta => {
+        if (meta && typeof meta.totalCount === 'number') {
+          REGISTRY_META = meta;
+          TOTAL_REGISTRY_COUNT = meta.totalCount;
+        }
+        return REGISTRY_META;
+      })
+      .catch(() => null);
+  }
+  return META_PROMISE;
+};
+
+export const getDistrictExpectedCount = (district) => {
+  const canon = resolveCanonicalDistrict(district);
+  if (REGISTRY_META?.districts?.[canon]?.count) {
+    return REGISTRY_META.districts[canon].count;
+  }
+  return (TN_SCHOOLS_BY_DISTRICT[canon] || []).length;
+};
+
 /**
- * Total verified schools in registry
+ * Dynamically fetch & merge the complete verified school directory for a Tamil Nadu district (thousands per district).
+ * Preserves built-in curated entries at the top and caches results in memory for instant synchronous lookups.
  */
-export const getAllSchoolsCount = () => 776;
+export const loadDistrictSchools = async (district) => {
+  const canon = resolveCanonicalDistrict(district);
+  if (LOADED_DISTRICTS.has(canon)) {
+    return getSchoolsForDistrict(canon);
+  }
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return getSchoolsForDistrict(canon);
+  }
+  if (DISTRICT_LOAD_PROMISES[canon]) {
+    return DISTRICT_LOAD_PROMISES[canon];
+  }
+
+  const slug = getDistrictSlug(canon);
+  DISTRICT_LOAD_PROMISES[canon] = fetch(`/data/schools/${slug}.json`)
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })
+    .then(rows => {
+      if (Array.isArray(rows) && rows.length > 0) {
+        const existing = TN_SCHOOLS_BY_DISTRICT[canon] || [];
+        const existingMap = new Map(existing.map(s => [s.name.toLowerCase(), s]));
+        const merged = [...existing];
+
+        for (const row of rows) {
+          if (!Array.isArray(row) || !row[0]) continue;
+          const name = row[0];
+          const key = name.toLowerCase();
+          if (existingMap.has(key)) continue;
+          merged.push({
+            name,
+            area: row[1] || canon.split(' (')[0],
+            board: normalizeBoardLabel(row[2], name),
+            lat: Number(row[3]),
+            lng: Number(row[4]),
+          });
+        }
+        TN_SCHOOLS_BY_DISTRICT[canon] = merged;
+      }
+      LOADED_DISTRICTS.add(canon);
+      loadRegistryMeta().catch(() => {});
+      return getSchoolsForDistrict(canon);
+    })
+    .catch(() => getSchoolsForDistrict(canon))
+    .finally(() => {
+      delete DISTRICT_LOAD_PROMISES[canon];
+    });
+
+  return DISTRICT_LOAD_PROMISES[canon];
+};
+
+/**
+ * Loads remaining districts in small parallel batches for global cross-district search across all 38 districts.
+ */
+export const loadAllDistrictSchools = async () => {
+  const remaining = TN_DISTRICTS_2026.filter(d => !LOADED_DISTRICTS.has(d));
+  if (remaining.length === 0) return true;
+  if (FULL_ALL_PROMISE) return FULL_ALL_PROMISE;
+
+  FULL_ALL_PROMISE = (async () => {
+    const batchSize = 6;
+    for (let i = 0; i < remaining.length; i += batchSize) {
+      await Promise.all(remaining.slice(i, i + batchSize).map(d => loadDistrictSchools(d)));
+    }
+    return true;
+  })().finally(() => {
+    FULL_ALL_PROMISE = null;
+  });
+
+  return FULL_ALL_PROMISE;
+};
+
+/**
+ * Total verified schools in registry across all 38 Tamil Nadu districts
+ */
+export const getAllSchoolsCount = () => TOTAL_REGISTRY_COUNT;
 
 /**
  * High-accuracy coordinates & Google Maps link lookup for any Tamil Nadu school

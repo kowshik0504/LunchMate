@@ -178,10 +178,9 @@ export const OnboardingTourModal = ({
   return (
     <div style={{
       position: 'fixed',
-      bottom: 'clamp(16px, 3vh, 28px)',
-      right: 'clamp(16px, 3vw, 28px)',
-      maxWidth: 'clamp(320px, 92vw, 490px)',
-      width: '100%',
+      bottom: 'calc(clamp(12px, 3dvh, 28px) + env(safe-area-inset-bottom, 0px))',
+      right: 'clamp(12px, 3vw, 28px)',
+      width: 'min(calc(100vw - 24px), 490px)',
       zIndex: 9999999,
       animation: 'fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
     }}>

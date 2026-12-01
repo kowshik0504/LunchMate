@@ -6,12 +6,12 @@ export const ParentReportsTab = ({ parentProfile, historyLogs = [] }) => {
   const successRate = completedCount > 0 ? '100%' : '—';
 
   return (
-    <div className="card reveal" style={{ padding: 36 }}>
-      <h3 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-heading)' }}>
-        <FileText size={22} color="#0D9488" /> Monthly Report & Delivery History
+    <div className="card reveal" style={{ padding: 'clamp(18px, 3.5vw, 36px)' }}>
+      <h3 style={{ fontSize: 'clamp(1.15rem, 2.5vw, 1.4rem)', fontFamily: 'var(--font-display)', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-heading)' }}>
+        <FileText size={22} color="#0D9488" style={{ flexShrink: 0 }} /> Monthly Report & Delivery History
       </h3>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 20, marginBottom: 36 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 20, marginBottom: 36 }}>
         <div className="card reveal-scale reveal-delay-1 card-lift" style={{ padding: 20, background: 'rgba(13,148,136,0.05)', border: '1px solid rgba(13,148,136,0.1)' }}>
           <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Total Deliveries Completed</span>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.2rem', fontWeight: 700, color: '#0D9488', marginTop: 8 }}>
@@ -30,6 +30,7 @@ export const ParentReportsTab = ({ parentProfile, historyLogs = [] }) => {
         </div>
       </div>
 
+      <div className="lm-table-scroll">
       <table className="premium-table reveal-up reveal-delay-4">
         <thead>
           <tr>
@@ -79,6 +80,7 @@ export const ParentReportsTab = ({ parentProfile, historyLogs = [] }) => {
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 };

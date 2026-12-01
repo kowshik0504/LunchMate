@@ -7,6 +7,10 @@ import {
 } from 'lucide-react';
 import { getSchoolCoordinates, calculateHaversineRoadDistance } from './ParentDashboard';
 import { TNSchoolSelector } from '../components/TNSchoolSelector';
+import { PhoneOtpVerifier } from '../components/PhoneOtpVerifier';
+import { evaluatePasswordStrength, validateSignupPassword } from '../utils/passwordValidation';
+import { cleanIndianPhone, isValidIndianMobile } from '../utils/phoneValidation';
+import { isParentProfileEnrolled } from '../utils/enrollmentHelpers';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import logoIcon from '../assets/logo_icon.jpg';
@@ -100,7 +104,7 @@ const SECTION_OPTIONS = [
 ];
 
 export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBack }) => {
-  const { setActiveRole, intendedRole: contextIntendedRole, closeLogin, showToast, updateParentProfile, submitCustomSchool } = useAppState();
+  const { setActiveRole, intendedRole: contextIntendedRole, closeLogin, showToast, parentProfile, updateParentProfile, submitCustomSchool } = useAppState();
   const darkMode = true; // Mandatory dark mode for login page
   const effectiveIntendedRole = propIntendedRole || contextIntendedRole || 'parent';
   
@@ -108,9 +112,13 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
   const [selectedRole, setSelectedRole] = useState(initialRole);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'signup'
+  const [pendingGoogleAuth, setPendingGoogleAuth] = useState(null); // { uid, email, displayName, photoURL }
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [verifiedPhone, setVerifiedPhone] = useState('');
+  const [otpVerificationToken, setOtpVerificationToken] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [studentName, setStudentName] = useState('');
   const [studentInitial, setStudentInitial] = useState('');
   const [studentDob, setStudentDob] = useState('');
@@ -123,6 +131,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
   const [schoolCoords, setSchoolCoords] = useState(null);
   const [lunchTime, setLunchTime] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState(() => {
     try {
@@ -284,31 +293,42 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     return () => clearInterval(timer);
   }, []);
 
-  // Sync role when intendedRole changes
+  // Sync role when intendedRole changes & resume incomplete Google parent enrollment automatically
   useEffect(() => {
     const matched = ROLES.find(r => r.id === effectiveIntendedRole);
     if (matched) {
       setSelectedRole(matched);
       setError('');
     }
+    if (
+      effectiveIntendedRole === 'parent' &&
+      parentProfile?.authProvider === 'google' &&
+      !isParentProfileEnrolled(parentProfile)
+    ) {
+      setAuthMode('signup');
+      setPendingGoogleAuth({
+        uid: parentProfile.firebaseUid || '',
+        email: parentProfile.parentEmail || '',
+        displayName: parentProfile.parentName || '',
+        photoURL: parentProfile.photoURL || '',
+      });
+      if (parentProfile.parentName) setName(parentProfile.parentName);
+      if (parentProfile.parentPhone) setPhone(cleanIndianPhone(parentProfile.parentPhone));
+      if (parentProfile.schoolDistrict) setSchoolDistrict(parentProfile.schoolDistrict);
+      if (parentProfile.schoolName) setSchoolName(parentProfile.schoolName);
+    }
   }, [effectiveIntendedRole]);
 
   const handleRoleSelect = (role) => {
     setSelectedRole(role);
     setError('');
+    setPendingGoogleAuth(null);
     setPhone('');
+    setVerifiedPhone('');
+    setOtpVerificationToken('');
     setPassword('');
+    setConfirmPassword('');
     setName('');
-  };
-
-  const cleanIndianPhone = (raw) => {
-    let digits = (raw || '').replace(/\D/g, '');
-    if (digits.length === 12 && digits.startsWith('91')) {
-      digits = digits.slice(2);
-    } else if (digits.length === 11 && digits.startsWith('0')) {
-      digits = digits.slice(1);
-    }
-    return digits.slice(0, 10);
   };
 
   const fillDemoCreds = () => {
@@ -351,26 +371,29 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
           window.location.hash = (matchedAccount.profile?.subscriptionPlan && matchedAccount.profile?.passRemainingDays > 0) ? 'orders' : 'subscription';
         } else {
           const newProfile = {
-            parentName: 'Parent',
+            parentName: '',
             parentPhone: cleanPhone,
             studentName: '',
             studentDob: '',
             studentClass: '',
             schoolName: '',
-            lunchTime: '12:30 PM',
+            schoolDistrict: '',
+            schoolCoordinates: null,
+            schoolMapsLink: '',
+            lunchTime: '',
             subscriptionPlan: null,
             showOnboardingTour: true,
             deliveryAddress: '',
             addressDetails: null,
-            homeCoordinates: { lat: 12.8594, lng: 80.0617 },
-            distanceKm: 2.9,
+            homeCoordinates: null,
+            distanceKm: 0,
             walletBalance: 0,
             passRemainingDays: 0,
-            rollNo: Math.floor(Math.random() * 35) + 1,
-            receptionGate: 'Gate 2 Staff / Security Office',
+            rollNo: null,
+            receptionGate: '',
           };
           const newAccount = {
-            name: 'Parent',
+            name: '',
             phone: cleanPhone,
             password: password.trim(),
             role: 'parent',
@@ -411,39 +434,65 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
       setError('Please enter your full name.');
       return;
     }
-    if (cleanPhone.length !== 10) {
-      setError('Please enter a valid 10-digit mobile number.');
+    if (!isValidIndianMobile(cleanPhone)) {
+      setError('Please enter a valid 10-digit Indian mobile number (starts with 6–9).');
       return;
     }
-    if (!password || password.trim().length < 4) {
-      setError('Password must be at least 4 characters.');
+    if (verifiedPhone !== cleanPhone) {
+      setError('Please verify your mobile number with OTP before creating an account.');
       return;
+    }
+    if (!pendingGoogleAuth) {
+      const passwordCheck = validateSignupPassword(password, confirmPassword);
+      if (!passwordCheck.valid) {
+        setError(passwordCheck.error);
+        return;
+      }
     }
     let newProfile = null;
     if (selectedRole.id === 'parent') {
-      const effectiveStudentName = studentName.trim() || 'Student';
+      const effectiveStudentName = studentName.trim();
+      if (!effectiveStudentName) {
+        setError('Please enter your child\'s first name to complete enrollment.');
+        return;
+      }
       const effectiveInitial = studentInitial.trim() ? studentInitial.trim().toUpperCase() : '';
       const fullStudentName = effectiveInitial ? `${effectiveStudentName} ${effectiveInitial}` : effectiveStudentName;
-      const finalGrade = selectedGrade || 'Class 6';
-      const finalSection = selectedSection === 'Other / Custom' ? (customSection.trim().toUpperCase() || 'A') : (selectedSection || 'A');
-      const fullClass = `${finalGrade}-${finalSection}`;
-      const effectiveDob = studentDob.trim() || '14-08-2012';
-      const effectiveSchool = schoolName.trim() || 'Neelan Matriculation Higher Secondary School';
+      const finalGrade = selectedGrade.trim();
+      const finalSection = selectedSection === 'Other / Custom' ? customSection.trim().toUpperCase() : selectedSection.trim();
+      const fullClass = finalGrade && finalSection ? `${finalGrade}-${finalSection}` : (finalGrade || finalSection);
+      const effectiveDob = studentDob.trim();
+      const effectiveSchool = schoolName.trim();
+      if (!effectiveSchool) {
+        setError('Please select or enter your child\'s school before signing up.');
+        return;
+      }
       const effectiveLunchTime = lunchTime || '12:30 PM';
-      const effectiveStreet = homeStreet.trim() || 'Doorstep Delivery Location';
-      const effectiveVillage = homeVillage.trim() || detectedLocality || 'Guduvancherry';
-      const effectiveCity = homeCity.trim() || 'Chengalpattu';
-      const effectivePincode = homePincode.trim().length === 6 ? homePincode.trim() : '603202';
-      const formattedAddress = `${effectiveStreet}, ${effectiveVillage}, ${effectiveCity} - ${effectivePincode}`;
+      const effectiveStreet = homeStreet.trim();
+      const effectiveVillage = homeVillage.trim() || detectedLocality;
+      const effectiveCity = homeCity.trim();
+      const effectivePincode = homePincode.trim();
+      const formattedAddress = [
+        [effectiveStreet, effectiveVillage, effectiveCity].filter(Boolean).join(', '),
+        effectivePincode
+      ].filter(Boolean).join(' - ');
 
       // Calculate driving distance between parent's exact home pin and the school destination
-      const finalSchoolCoords = schoolCoords || getSchoolCoordinates(effectiveSchool, schoolDistrict) || { lat: 12.8594, lng: 80.0617 };
-      const calculatedDistance = calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, finalSchoolCoords.lat, finalSchoolCoords.lng) || 2.9;
-      const finalSchoolMapsLink = schoolMapsLink || finalSchoolCoords.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(effectiveSchool + ', ' + schoolDistrict + ', Tamil Nadu')}`;
+      const finalSchoolCoords = schoolCoords || getSchoolCoordinates(effectiveSchool, schoolDistrict);
+      const calculatedDistance = (homeCoords?.lat && homeCoords?.lng && finalSchoolCoords?.lat && finalSchoolCoords?.lng)
+        ? calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, finalSchoolCoords.lat, finalSchoolCoords.lng)
+        : 0;
+      const finalSchoolMapsLink = schoolMapsLink || finalSchoolCoords?.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(effectiveSchool + ', ' + schoolDistrict + ', Tamil Nadu')}`;
 
       newProfile = {
         parentName: name.trim(),
         parentPhone: cleanPhone,
+        ...(pendingGoogleAuth ? {
+          parentEmail: pendingGoogleAuth.email || '',
+          photoURL: pendingGoogleAuth.photoURL || '',
+          firebaseUid: pendingGoogleAuth.uid || '',
+          authProvider: 'google',
+        } : {}),
         studentName: fullStudentName,
         studentDob: effectiveDob,
         studentClass: fullClass,
@@ -471,8 +520,8 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
         distanceKm: calculatedDistance,
         walletBalance: 0,
         passRemainingDays: 0,
-        rollNo: Math.floor(Math.random() * 35) + 1,
-        receptionGate: 'Gate 2 Staff / Security Office',
+        rollNo: null,
+        receptionGate: 'School Gate / Security Desk',
       };
 
       updateParentProfile(newProfile);
@@ -494,12 +543,27 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     try {
       const existing = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
       const updated = [
-        ...existing.filter(u => cleanIndianPhone(u.phone) !== cleanPhone),
+        ...existing.filter(u => {
+          if (cleanIndianPhone(u.phone) === cleanPhone) return false;
+          if (pendingGoogleAuth?.email && u.email && u.email.toLowerCase() === pendingGoogleAuth.email.toLowerCase()) return false;
+          if (pendingGoogleAuth?.uid && u.firebaseUid === pendingGoogleAuth.uid) return false;
+          return true;
+        }),
         {
           name: name.trim(),
           phone: cleanPhone,
-          password: password.trim(),
+          ...(pendingGoogleAuth ? {
+            email: pendingGoogleAuth.email || '',
+            photoURL: pendingGoogleAuth.photoURL || '',
+            firebaseUid: pendingGoogleAuth.uid || '',
+            authProvider: 'google',
+          } : {
+            password: password.trim(),
+            authProvider: 'password',
+          }),
           role: selectedRole.id,
+          mobileVerified: true,
+          otpVerificationToken,
           profile: newProfile,
         }
       ];
@@ -512,7 +576,8 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
         window.location.hash = 'subscription';
       }
       setActiveRole(selectedRole.id);
-      showToast(`Welcome, ${name.trim()}! Registered for ${studentName ? studentName.trim() : 'LunchMate'} at ${schoolName || 'our service'}.`, "success");
+      setPendingGoogleAuth(null);
+      showToast(`Welcome, ${name.trim()}! Enrolled ${studentName ? studentName.trim() : 'for LunchMate'} at ${schoolName || 'our service'}.`, "success");
       if (onLoginSuccess) onLoginSuccess();
       else closeLogin();
       setLoading(false);
@@ -547,87 +612,53 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
       const matchedAccount = users.find(
         (u) => (email && u.email && u.email.toLowerCase() === email.toLowerCase()) || (u.firebaseUid && u.firebaseUid === uid)
       );
-      const isNewUser = !matchedAccount;
 
       if (selectedRole.id === 'parent') {
-        const baseProfile = matchedAccount?.profile || {
-          parentName: displayName,
-          parentPhone: rawPhone,
-          studentName: '',
-          studentDob: '',
-          studentClass: '',
-          schoolName: '',
-          lunchTime: '12:30 PM',
-          subscriptionPlan: null,
-          showOnboardingTour: true,
-          deliveryAddress: '',
-          addressDetails: null,
-          homeCoordinates: { lat: 12.8594, lng: 80.0617 },
-          distanceKm: 2.9,
-          walletBalance: 0,
-          passRemainingDays: 0,
-          rollNo: Math.floor(Math.random() * 35) + 1,
-          receptionGate: 'Gate 2 Staff / Security Office',
-        };
-
-        const syncedProfile = {
+        const baseProfile = matchedAccount?.profile || {};
+        const mergedProfile = {
           ...baseProfile,
-          parentName: displayName || baseProfile.parentName,
+          parentName: baseProfile.parentName || displayName,
+          parentPhone: baseProfile.parentPhone || matchedAccount?.phone || rawPhone,
           parentEmail: email,
           photoURL,
           firebaseUid: uid,
           authProvider: 'google',
         };
 
-        updateParentProfile(syncedProfile);
+        // If new Google user or incomplete enrollment (missing Student/School/Mobile), complete enrollment right here first!
+        if (!isParentProfileEnrolled(mergedProfile, matchedAccount?.phone || rawPhone)) {
+          setPendingGoogleAuth({ uid, email, displayName, photoURL });
+          setAuthMode('signup');
+          setName(mergedProfile.parentName || displayName);
+          if (mergedProfile.parentPhone) setPhone(cleanIndianPhone(mergedProfile.parentPhone));
+          if (mergedProfile.schoolDistrict) setSchoolDistrict(mergedProfile.schoolDistrict);
+          if (mergedProfile.schoolName) setSchoolName(mergedProfile.schoolName);
+          showToast(`Google Verified (${email})! Verify mobile & fill child/school details below to complete enrollment.`, 'info');
+          setSocialLoading(null);
+          return;
+        }
 
-        const updatedAccounts = [
-          ...users.filter(
-            (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
-          ),
-          {
-            name: displayName,
-            email,
-            phone: matchedAccount?.phone || rawPhone,
-            firebaseUid: uid,
-            authProvider: 'google',
-            role: 'parent',
-            profile: syncedProfile,
-          },
-        ];
-        try {
-          localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
-        } catch (err) {}
-
+        updateParentProfile(mergedProfile);
         window.location.hash =
-          syncedProfile.subscriptionPlan && syncedProfile.passRemainingDays > 0
+          mergedProfile.subscriptionPlan && mergedProfile.passRemainingDays > 0
             ? 'orders'
             : 'subscription';
       } else {
-        const updatedAccounts = [
-          ...users.filter(
-            (u) => !(email && u.email && u.email.toLowerCase() === email.toLowerCase()) && u.firebaseUid !== uid
-          ),
-          {
-            name: displayName,
-            email,
-            phone: matchedAccount?.phone || rawPhone,
-            firebaseUid: uid,
-            authProvider: 'google',
-            role: selectedRole.id,
-            profile: matchedAccount?.profile || null,
-          },
-        ];
-        try {
-          localStorage.setItem('lm-registered-accounts', JSON.stringify(updatedAccounts));
-        } catch (err) {}
+        const hasValidPhone = isValidIndianMobile(cleanIndianPhone(matchedAccount?.phone || rawPhone));
+        if (!matchedAccount || !hasValidPhone) {
+          setPendingGoogleAuth({ uid, email, displayName, photoURL });
+          setAuthMode('signup');
+          setName(displayName);
+          if (rawPhone) setPhone(rawPhone);
+          showToast(`Google Verified (${email})! Verify your mobile number with OTP to activate ${selectedRole.label} access.`, 'info');
+          setSocialLoading(null);
+          return;
+        }
       }
 
       setActiveRole(selectedRole.id);
       showToast(
-        isNewUser
-          ? `🎉 Google Account Verified! Welcome, ${displayName} (${email}) as ${selectedRole.label}.`
-          : `✨ Welcome back, ${displayName} (${email})! Signed in via Google.`,
+        `✨ Welcome back, ${displayName} (${email})! Signed in via Google.`,
         'success'
       );
       if (onLoginSuccess) onLoginSuccess();
@@ -657,9 +688,306 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
 
   const role = selectedRole;
 
+  const passwordSection = !(authMode === 'signup' && pendingGoogleAuth) && (
+    <div>
+      <div style={{
+        display: 'inline-flex', alignItems: 'center', gap: 6,
+        background: darkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.85)',
+        backdropFilter: 'blur(10px)',
+        WebkitBackdropFilter: 'blur(10px)',
+        border: darkMode ? '1px solid rgba(255, 255, 255, 0.12)' : '1.5px solid rgba(255, 255, 255, 0.75)',
+        borderRadius: 8, padding: '3px 10px', marginBottom: 7,
+        boxShadow: darkMode ? 'none' : '0 2px 6px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
+      }}>
+        <span style={{
+          color: darkMode ? '#F0EBE3' : '#0F172A',
+          fontSize: '0.72rem', fontWeight: 800,
+          letterSpacing: '0.08em', textTransform: 'uppercase',
+          fontFamily: 'var(--font-ui)',
+        }}>
+          {authMode === 'signup' ? 'Create Password' : 'Password'}
+        </span>
+      </div>
+      <div style={{ position: 'relative' }}>
+        <span style={{
+          position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
+          color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
+          zIndex: 1,
+        }}>
+          <Lock size={16} />
+        </span>
+        <input
+          type={showPassword ? 'text' : 'password'}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={authMode === 'signup' ? '8+ chars, Uppercase, Number & Special char' : '••••••••••••'}
+          required
+          style={{
+            width: '100%',
+            background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255, 255, 255, 0.75)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            border: `1.5px solid ${error ? '#EF4444' : (darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)')}`,
+            borderRadius: 14,
+            padding: '14px 48px 14px 46px',
+            color: darkMode ? '#FFFFFF' : '#0F172A',
+            fontSize: '1rem', fontWeight: 700,
+            fontFamily: 'var(--font-ui)',
+            outline: 'none',
+            boxShadow: darkMode ? 'inset 0 1px 3px rgba(0,0,0,0.2)' : 'inset 0 1px 2px rgba(0,0,0,0.03), 0 2px 10px rgba(0,0,0,0.02), inset 0 1px 1px #FFFFFF',
+            transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
+          }}
+          onFocus={(e) => {
+            e.target.style.borderColor = role.color;
+            e.target.style.boxShadow = `0 0 0 3px ${role.bg}`;
+          }}
+          onBlur={(e) => {
+            e.target.style.borderColor = darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)';
+            e.target.style.boxShadow = 'none';
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword(!showPassword)}
+          style={{
+            position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)',
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
+            padding: 4,
+            zIndex: 1,
+          }}
+        >
+          {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+
+      {/* Live Password Conditions & Retype Confirmation (Sign Up Only) */}
+      {authMode === 'signup' && (() => {
+        const pwStatus = evaluatePasswordStrength(password);
+        const hasConfirmInput = confirmPassword.length > 0;
+        const isMatch = hasConfirmInput && password === confirmPassword;
+        return (
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              borderRadius: 12,
+              padding: '10px 12px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'rgba(255,255,255,0.7)' }}>
+                  Password Conditions
+                </span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 800, color: password ? pwStatus.strengthColor : 'rgba(255,255,255,0.45)' }}>
+                  {password ? `${pwStatus.strengthLabel} (${pwStatus.passedCount}/${pwStatus.totalCount})` : `0/${pwStatus.totalCount}`}
+                </span>
+              </div>
+              <div style={{ height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.1)', overflow: 'hidden', marginBottom: 8 }}>
+                <div style={{
+                  width: `${(pwStatus.passedCount / pwStatus.totalCount) * 100}%`,
+                  height: '100%',
+                  background: pwStatus.strengthColor,
+                  transition: 'width 0.25s ease, background 0.25s ease',
+                }} />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {pwStatus.checks.map((rule) => (
+                  <span
+                    key={rule.id}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '3px 8px',
+                      borderRadius: 99,
+                      background: rule.passed ? 'rgba(16,185,129,0.16)' : 'rgba(255,255,255,0.06)',
+                      border: `1px solid ${rule.passed ? 'rgba(16,185,129,0.45)' : 'rgba(255,255,255,0.12)'}`,
+                      color: rule.passed ? '#6EE7B7' : 'rgba(255,255,255,0.6)',
+                    }}
+                  >
+                    {rule.passed ? '✓' : '○'} {rule.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                background: 'rgba(255, 255, 255, 0.07)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                borderRadius: 8, padding: '3px 10px', marginBottom: 7,
+              }}>
+                <span style={{
+                  color: '#F0EBE3',
+                  fontSize: '0.72rem', fontWeight: 800,
+                  letterSpacing: '0.08em', textTransform: 'uppercase',
+                  fontFamily: 'var(--font-ui)',
+                }}>
+                  Retype Password (Confirm) *
+                </span>
+              </div>
+              <div style={{ position: 'relative' }}>
+                <span style={{
+                  position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
+                  color: 'rgba(255,255,255,0.5)',
+                  zIndex: 1,
+                }}>
+                  <Lock size={16} />
+                </span>
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onPaste={(e) => e.preventDefault()}
+                  placeholder="Retype your password carefully"
+                  required
+                  style={{
+                    width: '100%',
+                    background: 'rgba(255,255,255,0.08)',
+                    backdropFilter: 'blur(16px)',
+                    WebkitBackdropFilter: 'blur(16px)',
+                    border: `1.5px solid ${hasConfirmInput ? (isMatch ? '#10B981' : '#EF4444') : 'rgba(255,255,255,0.18)'}`,
+                    borderRadius: 14,
+                    padding: '14px 48px 14px 46px',
+                    color: '#FFFFFF',
+                    fontSize: '1rem', fontWeight: 700,
+                    fontFamily: 'var(--font-ui)',
+                    outline: 'none',
+                    transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  style={{
+                    position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    color: 'rgba(255,255,255,0.5)',
+                    padding: 4,
+                    zIndex: 1,
+                  }}
+                >
+                  {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+              {hasConfirmInput && (
+                <div style={{
+                  marginTop: 5,
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: isMatch ? '#6EE7B7' : '#FCA5A5',
+                }}>
+                  {isMatch
+                    ? '✓ Passwords match — confirmed!'
+                    : '✕ Passwords do not match yet. Please check spelling.'}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Forgot Password / Credential Helper (Driver & Admin Demo Assistance) */}
+      {authMode === 'signin' && selectedRole.id !== 'parent' && (
+        <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
+          <button
+            type="button"
+            onClick={() => setShowForgotHelp(!showForgotHelp)}
+            style={{
+              background: 'none', border: 'none', color: '#F97316',
+              cursor: 'pointer', fontWeight: 800, textDecoration: 'underline', padding: 0
+            }}
+          >
+            Forgot Password? Reveal Login
+          </button>
+          <button
+            type="button"
+            onClick={fillDemoCreds}
+            style={{
+              background: 'none', border: 'none', color: 'rgba(255,255,255,0.7)',
+              cursor: 'pointer', fontWeight: 700, padding: 0
+            }}
+          >
+            ⚡ Auto-Fill
+          </button>
+        </div>
+      )}
+
+      {showForgotHelp && authMode === 'signin' && selectedRole.id !== 'parent' && (
+        <div style={{
+          marginTop: 10,
+          background: 'rgba(249,115,22,0.12)',
+          border: '1px solid rgba(249,115,22,0.35)',
+          borderRadius: 12,
+          padding: '12px 14px',
+          fontSize: '0.78rem',
+          color: '#FFF',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6
+        }}>
+          <div style={{ fontWeight: 800, color: '#F97316', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>🔑</span> System Login Credentials:
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: 'rgba(255,255,255,0.7)' }}>Phone:</span>
+            <strong style={{ color: '#FFF', fontFamily: 'monospace' }}>{role.credentials.phone}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ color: 'rgba(255,255,255,0.7)' }}>Password:</span>
+            <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>{role.credentials.password}</strong>
+          </div>
+
+          {savedAccounts.some(acc => acc.phone && acc.password) && (
+            <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
+              <div style={{ color: '#CBD5E1', fontSize: '0.70rem', marginBottom: 4 }}>Accounts created on this browser:</div>
+              {savedAccounts.filter(acc => acc.phone && acc.password).map((acc, idx) => (
+                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
+                  <span style={{ fontSize: '0.72rem' }}>{acc.phone}: <strong style={{ color: '#F59E0B' }}>{acc.password}</strong> ({acc.name})</span>
+                  <button
+                    type="button"
+                    onClick={() => { setPhone(acc.phone); setPassword(acc.password); setShowForgotHelp(false); }}
+                    style={{
+                      background: '#F97316', color: '#FFF', border: 'none', borderRadius: 4,
+                      padding: '2px 7px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer'
+                    }}
+                  >
+                    Fill
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => { fillDemoCreds(); setShowForgotHelp(false); }}
+            style={{
+              marginTop: 6,
+              background: 'linear-gradient(135deg, #F97316, #EA580C)',
+              color: '#FFF',
+              border: 'none',
+              borderRadius: 8,
+              padding: '8px 12px',
+              fontWeight: 800,
+              fontSize: '0.76rem',
+              cursor: 'pointer'
+            }}
+          >
+            ⚡ One-Click Fill ({role.credentials.phone} / {role.credentials.password})
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: '100dvh',
       width: '100%',
       position: 'relative',
       overflowY: 'auto',
@@ -667,7 +995,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: 'clamp(12px, 3vw, 28px)',
+      padding: 'calc(clamp(12px, 3vw, 28px) + env(safe-area-inset-top, 0px)) clamp(12px, 3vw, 28px) calc(24px + env(safe-area-inset-bottom, 0px))',
       boxSizing: 'border-box',
       fontFamily: 'var(--font-body)',
       background: '#070A12',
@@ -714,8 +1042,8 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
             top: '25%',
             left: '50%',
             transform: 'translateX(-50%)',
-            width: 550,
-            height: 550,
+            width: 'min(92vw, 550px)',
+            height: 'min(92vw, 550px)',
             borderRadius: '50%',
             background: `radial-gradient(circle, ${role.glow} 0%, transparent 70%)`,
             filter: 'blur(60px)',
@@ -939,7 +1267,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
         }}>
           <button
             type="button"
-            onClick={() => { setAuthMode('signin'); setError(''); }}
+            onClick={() => { setAuthMode('signin'); setPendingGoogleAuth(null); setError(''); setConfirmPassword(''); setVerifiedPhone(''); setOtpVerificationToken(''); }}
             style={{
               flex: 1,
               padding: '9px 12px',
@@ -964,7 +1292,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
           </button>
           <button
             type="button"
-            onClick={() => { setAuthMode('signup'); setError(''); setPhone(''); setPassword(''); }}
+            onClick={() => { setAuthMode('signup'); setError(''); setPhone(''); setVerifiedPhone(''); setOtpVerificationToken(''); setPassword(''); setConfirmPassword(''); }}
             style={{
               flex: 1,
               padding: '9px 12px',
@@ -989,21 +1317,147 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               gap: 6,
             }}
           >
-            <Sparkles size={13} color={role.color} /> Sign Up (New User)
+            <Sparkles size={13} color={role.color} /> {pendingGoogleAuth ? 'Complete Enrollment' : 'Sign Up (New User)'}
           </button>
         </div>
 
         {/* Login / Sign Up Form */}
         <form onSubmit={authMode === 'signin' ? handleLogin : handleSignUp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+          {/* Google Account Verified Enrollment Banner */}
+          {authMode === 'signup' && pendingGoogleAuth && (
+            <div
+              data-testid="google-enrollment-banner"
+              style={{
+                background: 'rgba(16, 185, 129, 0.12)',
+                border: '1.5px solid rgba(16, 185, 129, 0.42)',
+                borderRadius: 14,
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                {pendingGoogleAuth.photoURL ? (
+                  <img
+                    src={pendingGoogleAuth.photoURL}
+                    alt={pendingGoogleAuth.displayName || 'Google'}
+                    style={{ width: 34, height: 34, borderRadius: '50%', border: '1.5px solid #10B981', flexShrink: 0 }}
+                  />
+                ) : (
+                  <GoogleIcon size={22} />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: '#6EE7B7', fontSize: '0.78rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <CheckCircle2 size={14} /> Google Account Linked — One Step to Enroll
+                  </div>
+                  <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.74rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {pendingGoogleAuth.email || pendingGoogleAuth.displayName} • Verify mobile OTP &amp; add child/school details below.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingGoogleAuth(null);
+                  setError('');
+                }}
+                style={{
+                  background: 'rgba(255,255,255,0.08)',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  color: 'rgba(255,255,255,0.8)',
+                  borderRadius: 8,
+                  padding: '4px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Use Password Instead
+              </button>
+            </div>
+          )}
           
-          {/* Full Name & Mobile Number Row (Side-by-side in expanded 820px sign-up mode) */}
+          {/* Sign Up 2-Column Balanced Layout: [Name + Password] | [Mobile + OTP], or 1-Column in Sign In */}
           <div style={{
             display: 'grid',
-            gridTemplateColumns: authMode === 'signup' ? 'repeat(auto-fit, minmax(280px, 1fr))' : '1fr',
+            gridTemplateColumns: authMode === 'signup' ? 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' : '1fr',
             gap: 14,
+            alignItems: 'start',
           }}>
-            {/* Full Name (Sign Up only) */}
+            {/* Column 1 (Sign Up): Full Name + Create Password right below Name */}
             {authMode === 'signup' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div>
+                  <div style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 6,
+                    background: darkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.85)',
+                    backdropFilter: 'blur(10px)',
+                    WebkitBackdropFilter: 'blur(10px)',
+                    border: darkMode ? '1px solid rgba(255, 255, 255, 0.12)' : '1.5px solid rgba(255, 255, 255, 0.75)',
+                    borderRadius: 8, padding: '3px 10px', marginBottom: 7,
+                    boxShadow: darkMode ? 'none' : '0 2px 6px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
+                  }}>
+                    <span style={{
+                      color: darkMode ? '#F0EBE3' : '#0F172A',
+                      fontSize: '0.72rem', fontWeight: 800,
+                      letterSpacing: '0.08em', textTransform: 'uppercase',
+                      fontFamily: 'var(--font-ui)',
+                    }}>
+                      {selectedRole.id === 'parent' ? 'Parent Full Name' : 'Full Name'}
+                    </span>
+                  </div>
+                  <div style={{ position: 'relative' }}>
+                    <span style={{
+                      position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
+                      color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
+                      zIndex: 1,
+                    }}>
+                      <UserCheck size={16} />
+                    </span>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={selectedRole.id === 'parent' ? "e.g. Priya Sharma (Parent / Guardian)" : "e.g. Priya Sharma"}
+                      required
+                      style={{
+                        width: '100%',
+                        background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255, 255, 255, 0.75)',
+                        backdropFilter: 'blur(16px)',
+                        WebkitBackdropFilter: 'blur(16px)',
+                        border: `1.5px solid ${darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)'}`,
+                        borderRadius: 14,
+                        padding: '14px 16px 14px 46px',
+                        color: darkMode ? '#FFFFFF' : '#0F172A',
+                        fontSize: '1rem', fontWeight: 700,
+                        fontFamily: 'var(--font-ui)',
+                        outline: 'none',
+                        boxShadow: darkMode ? 'inset 0 1px 3px rgba(0,0,0,0.2)' : 'inset 0 1px 2px rgba(0,0,0,0.03), 0 2px 10px rgba(0,0,0,0.02), inset 0 1px 1px #FFFFFF',
+                        transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
+                      }}
+                      onFocus={(e) => {
+                        e.target.style.borderColor = role.color;
+                        e.target.style.boxShadow = `0 0 0 3px ${role.bg}`;
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.borderColor = darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)';
+                        e.target.style.boxShadow = 'none';
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Create Password + Retype directly below Name in Sign Up */}
+                {passwordSection}
+              </div>
+            )}
+
+            {/* Column 2 (Sign Up) / Single Column (Sign In): Mobile Number + OTP Verifier */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <div style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -1020,35 +1474,48 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                     letterSpacing: '0.08em', textTransform: 'uppercase',
                     fontFamily: 'var(--font-ui)',
                   }}>
-                    {selectedRole.id === 'parent' ? 'Parent Full Name' : 'Full Name'}
+                    {authMode === 'signin' ? 'Registered Mobile Number' : 'Mobile Number'}
                   </span>
                 </div>
                 <div style={{ position: 'relative' }}>
                   <span style={{
-                    position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
-                    color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
+                    position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)',
+                    color: '#EA580C',
+                    fontSize: '0.86rem', fontWeight: 900,
+                    background: darkMode ? 'rgba(249,115,22,0.22)' : 'rgba(255, 255, 255, 0.95)',
+                    border: darkMode ? '1px solid rgba(249,115,22,0.4)' : '1.5px solid rgba(234, 88, 12, 0.5)',
+                    padding: '3px 8px', borderRadius: 6,
+                    boxShadow: darkMode ? 'none' : '0 1px 4px rgba(0,0,0,0.06)',
                     zIndex: 1,
                   }}>
-                    <UserCheck size={16} />
+                    +91
                   </span>
                   <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={selectedRole.id === 'parent' ? "e.g. Priya Sharma (Parent / Guardian)" : "e.g. Priya Sharma"}
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      const nextPhone = cleanIndianPhone(e.target.value);
+                      setPhone(nextPhone);
+                      if (verifiedPhone && nextPhone !== verifiedPhone) {
+                        setVerifiedPhone('');
+                        setOtpVerificationToken('');
+                      }
+                    }}
+                    placeholder={selectedRole.id === 'parent' ? "Enter 10-digit mobile number" : (role.credentials.phone || "Enter mobile number")}
                     required
                     style={{
                       width: '100%',
                       background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255, 255, 255, 0.75)',
                       backdropFilter: 'blur(16px)',
                       WebkitBackdropFilter: 'blur(16px)',
-                      border: `1.5px solid ${darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)'}`,
+                      border: `1.5px solid ${error ? '#EF4444' : (darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)')}`,
                       borderRadius: 14,
-                      padding: '14px 16px 14px 46px',
+                      padding: '14px 16px 14px 64px',
                       color: darkMode ? '#FFFFFF' : '#0F172A',
-                      fontSize: '1rem', fontWeight: 700,
+                      fontSize: '1rem', fontWeight: 800,
                       fontFamily: 'var(--font-ui)',
                       outline: 'none',
+                      letterSpacing: '0.04em',
                       boxShadow: darkMode ? 'inset 0 1px 3px rgba(0,0,0,0.2)' : 'inset 0 1px 2px rgba(0,0,0,0.03), 0 2px 10px rgba(0,0,0,0.02), inset 0 1px 1px #FFFFFF',
                       transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
                     }}
@@ -1062,241 +1529,27 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                     }}
                   />
                 </div>
-              </div>
-            )}
-
-            {/* Mobile Number */}
-            <div>
-              <div style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6,
-                background: darkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.85)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: darkMode ? '1px solid rgba(255, 255, 255, 0.12)' : '1.5px solid rgba(255, 255, 255, 0.75)',
-                borderRadius: 8, padding: '3px 10px', marginBottom: 7,
-                boxShadow: darkMode ? 'none' : '0 2px 6px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
-              }}>
-                <span style={{
-                  color: darkMode ? '#F0EBE3' : '#0F172A',
-                  fontSize: '0.72rem', fontWeight: 800,
-                  letterSpacing: '0.08em', textTransform: 'uppercase',
-                  fontFamily: 'var(--font-ui)',
-                }}>
-                  {authMode === 'signin' ? 'Registered Mobile Number' : 'Mobile Number'}
-                </span>
-              </div>
-              <div style={{ position: 'relative' }}>
-                <span style={{
-                  position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)',
-                  color: '#EA580C',
-                  fontSize: '0.86rem', fontWeight: 900,
-                  background: darkMode ? 'rgba(249,115,22,0.22)' : 'rgba(255, 255, 255, 0.95)',
-                  border: darkMode ? '1px solid rgba(249,115,22,0.4)' : '1.5px solid rgba(234, 88, 12, 0.5)',
-                  padding: '3px 8px', borderRadius: 6,
-                  boxShadow: darkMode ? 'none' : '0 1px 4px rgba(0,0,0,0.06)',
-                  zIndex: 1,
-                }}>
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(cleanIndianPhone(e.target.value))}
-                  placeholder={selectedRole.id === 'parent' ? "Enter 10-digit mobile number" : (role.credentials.phone || "Enter mobile number")}
-                  required
-                  style={{
-                    width: '100%',
-                    background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255, 255, 255, 0.75)',
-                    backdropFilter: 'blur(16px)',
-                    WebkitBackdropFilter: 'blur(16px)',
-                    border: `1.5px solid ${error ? '#EF4444' : (darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)')}`,
-                    borderRadius: 14,
-                    padding: '14px 16px 14px 64px',
-                    color: darkMode ? '#FFFFFF' : '#0F172A',
-                    fontSize: '1rem', fontWeight: 800,
-                    fontFamily: 'var(--font-ui)',
-                    outline: 'none',
-                    letterSpacing: '0.04em',
-                    boxShadow: darkMode ? 'inset 0 1px 3px rgba(0,0,0,0.2)' : 'inset 0 1px 2px rgba(0,0,0,0.03), 0 2px 10px rgba(0,0,0,0.02), inset 0 1px 1px #FFFFFF',
-                    transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
-                  }}
-                  onFocus={(e) => {
-                    e.target.style.borderColor = role.color;
-                    e.target.style.boxShadow = `0 0 0 3px ${role.bg}`;
-                  }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)';
-                    e.target.style.boxShadow = 'none';
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Password */}
-          <div>
-            <div style={{
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-              background: darkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.85)',
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-              border: darkMode ? '1px solid rgba(255, 255, 255, 0.12)' : '1.5px solid rgba(255, 255, 255, 0.75)',
-              borderRadius: 8, padding: '3px 10px', marginBottom: 7,
-              boxShadow: darkMode ? 'none' : '0 2px 6px rgba(0,0,0,0.03), inset 0 1px 1px #FFFFFF',
-            }}>
-              <span style={{
-                color: darkMode ? '#F0EBE3' : '#0F172A',
-                fontSize: '0.72rem', fontWeight: 800,
-                letterSpacing: '0.08em', textTransform: 'uppercase',
-                fontFamily: 'var(--font-ui)',
-              }}>
-                {authMode === 'signup' ? 'Create Password' : 'Password'}
-              </span>
-            </div>
-            <div style={{ position: 'relative' }}>
-              <span style={{
-                position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
-                color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
-                zIndex: 1,
-              }}>
-                <Lock size={16} />
-              </span>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={authMode === 'signup' ? 'Min 4 characters' : '••••••••••••'}
-                required
-                style={{
-                  width: '100%',
-                  background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255, 255, 255, 0.75)',
-                  backdropFilter: 'blur(16px)',
-                  WebkitBackdropFilter: 'blur(16px)',
-                  border: `1.5px solid ${error ? '#EF4444' : (darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)')}`,
-                  borderRadius: 14,
-                  padding: '14px 48px 14px 46px',
-                  color: darkMode ? '#FFFFFF' : '#0F172A',
-                  fontSize: '1rem', fontWeight: 700,
-                  fontFamily: 'var(--font-ui)',
-                  outline: 'none',
-                  boxShadow: darkMode ? 'inset 0 1px 3px rgba(0,0,0,0.2)' : 'inset 0 1px 2px rgba(0,0,0,0.03), 0 2px 10px rgba(0,0,0,0.02), inset 0 1px 1px #FFFFFF',
-                  transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
-                }}
-                onFocus={(e) => {
-                  e.target.style.borderColor = role.color;
-                  e.target.style.boxShadow = `0 0 0 3px ${role.bg}`;
-                }}
-                onBlur={(e) => {
-                  e.target.style.borderColor = darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(255, 255, 255, 0.85)';
-                  e.target.style.boxShadow = 'none';
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)',
-                  background: 'none', border: 'none', cursor: 'pointer',
-                  color: darkMode ? 'rgba(255,255,255,0.5)' : '#475569',
-                  padding: 4,
-                  zIndex: 1,
-                }}
-              >
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </div>
-
-            {/* Forgot Password / Credential Helper (Driver & Admin Demo Assistance) */}
-            {authMode === 'signin' && selectedRole.id !== 'parent' && (
-              <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowForgotHelp(!showForgotHelp)}
-                  style={{
-                    background: 'none', border: 'none', color: '#F97316',
-                    cursor: 'pointer', fontWeight: 800, textDecoration: 'underline', padding: 0
-                  }}
-                >
-                  Forgot Password? Reveal Login
-                </button>
-                <button
-                  type="button"
-                  onClick={fillDemoCreds}
-                  style={{
-                    background: 'none', border: 'none', color: 'rgba(255,255,255,0.7)',
-                    cursor: 'pointer', fontWeight: 700, padding: 0
-                  }}
-                >
-                  ⚡ Auto-Fill
-                </button>
-              </div>
-            )}
-
-            {showForgotHelp && authMode === 'signin' && selectedRole.id !== 'parent' && (
-              <div style={{
-                marginTop: 10,
-                background: 'rgba(249,115,22,0.12)',
-                border: '1px solid rgba(249,115,22,0.35)',
-                borderRadius: 12,
-                padding: '12px 14px',
-                fontSize: '0.78rem',
-                color: '#FFF',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6
-              }}>
-                <div style={{ fontWeight: 800, color: '#F97316', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>🔑</span> System Login Credentials:
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'rgba(255,255,255,0.7)' }}>Phone:</span>
-                  <strong style={{ color: '#FFF', fontFamily: 'monospace' }}>{role.credentials.phone}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'rgba(255,255,255,0.7)' }}>Password:</span>
-                  <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>{role.credentials.password}</strong>
-                </div>
-
-                {savedAccounts.some(acc => acc.phone && acc.password) && (
-                  <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
-                    <div style={{ color: '#CBD5E1', fontSize: '0.70rem', marginBottom: 4 }}>Accounts created on this browser:</div>
-                    {savedAccounts.filter(acc => acc.phone && acc.password).map((acc, idx) => (
-                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
-                        <span style={{ fontSize: '0.72rem' }}>{acc.phone}: <strong style={{ color: '#F59E0B' }}>{acc.password}</strong> ({acc.name})</span>
-                        <button
-                          type="button"
-                          onClick={() => { setPhone(acc.phone); setPassword(acc.password); setShowForgotHelp(false); }}
-                          style={{
-                            background: '#F97316', color: '#FFF', border: 'none', borderRadius: 4,
-                            padding: '2px 7px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer'
-                          }}
-                        >
-                          Fill
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                {authMode === 'signup' && (
+                  <PhoneOtpVerifier
+                    phone={phone}
+                    roleColor={role.color}
+                    verifiedPhone={verifiedPhone}
+                    onVerified={({ phone: vPhone, token }) => {
+                      setVerifiedPhone(vPhone);
+                      setOtpVerificationToken(token || '');
+                      setError('');
+                    }}
+                    onClearVerified={() => {
+                      setVerifiedPhone('');
+                      setOtpVerificationToken('');
+                    }}
+                    showToast={showToast}
+                  />
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => { fillDemoCreds(); setShowForgotHelp(false); }}
-                  style={{
-                    marginTop: 6,
-                    background: 'linear-gradient(135deg, #F97316, #EA580C)',
-                    color: '#FFF',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '8px 12px',
-                    fontWeight: 800,
-                    fontSize: '0.76rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ⚡ One-Click Fill ({role.credentials.phone} / {role.credentials.password})
-                </button>
               </div>
-            )}
+
+              {authMode === 'signin' && passwordSection}
+            </div>
           </div>
 
           {/* 🎒 MANDATORY CHILD & SCHOOL DETAILS (Parent First-Time Sign Up Only) */}
@@ -1329,7 +1582,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               </div>
 
               {/* Student First Name & Initial */}
-              <div style={{ display: 'grid', gridTemplateColumns: '2.4fr 1fr', gap: 10 }}>
+              <div className="lm-grid-2-weighted-lg">
                 <div>
                   <label style={{ display: 'block', color: 'rgba(255,255,255,0.85)', fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 5 }}>
                     Student First Name *
@@ -1436,7 +1689,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               </div>
 
               {/* Class / Grade & Section Dropdowns */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
+              <div className="lm-grid-2-weighted-md">
                 <div>
                   <label style={{ display: 'block', color: 'rgba(255,255,255,0.85)', fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 5 }}>
                     Grade / Standard *
@@ -1673,7 +1926,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 8, alignItems: 'end' }}>
+                  <div className="lm-grid-3-compact">
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <label style={{
                         display: 'flex', alignItems: 'center',
@@ -1892,16 +2145,22 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                   borderTopColor: '#FFFFFF', borderRadius: '50%',
                   animation: 'spin 0.8s linear infinite',
                 }} />
-                {authMode === 'signin' ? `Signing into ${role.label} Portal...` : `Creating ${role.label} Account...`}
+                {authMode === 'signin'
+                  ? `Signing into ${role.label} Portal...`
+                  : (pendingGoogleAuth ? `Completing ${role.label} Enrollment...` : `Creating ${role.label} Account...`)}
               </>
             ) : (
               <>
-                {authMode === 'signin' ? `Sign In to ${role.portalTitle}` : `Create ${role.label} Account`} <ArrowRight size={17} />
+                {authMode === 'signin'
+                  ? `Sign In to ${role.portalTitle}`
+                  : (pendingGoogleAuth ? `Complete ${role.label} Enrollment` : `Create ${role.label} Account`)} <ArrowRight size={17} />
               </>
             )}
           </button>
 
-          {/* ── Divider: Or Login / Sign Up with Social ── */}
+          {!pendingGoogleAuth && (
+            <>
+              {/* ── Divider: Or Login / Sign Up with Social ── */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -1984,14 +2243,16 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
             padding: '6px 12px',
           }}>
             <span style={{ fontSize: '0.74rem' }}>⚡</span>
-            <span style={{
-              color: darkMode ? 'rgba(255,255,255,0.75)' : '#334155',
-              fontSize: '0.72rem',
-              fontWeight: 700,
-            }}>
-              First-time user? 1-Click instant sign up & auto-verification supported!
-            </span>
-          </div>
+              <span style={{
+                color: darkMode ? 'rgba(255,255,255,0.75)' : '#334155',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+              }}>
+                First-time user? 1-Click instant sign up & auto-verification supported!
+              </span>
+            </div>
+            </>
+          )}
 
           {/* Prominent Action Card: Dedicated Sign Up / Sign In Button at Bottom */}
           <div style={{
@@ -2030,6 +2291,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               onClick={() => {
                 setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
                 setError('');
+                setConfirmPassword('');
               }}
               style={{
                 background: authMode === 'signin' ? role.gradient : (darkMode ? 'rgba(255,255,255,0.12)' : '#FFFFFF'),

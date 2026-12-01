@@ -1,0 +1,458 @@
+{
+  "totalCount": 61060,
+  "districtCount": 38,
+  "districts": {
+    "Chennai": {
+      "slug": "chennai",
+      "count": 2012,
+      "fileSizeKB": 147.2,
+      "boards": {
+        "Matriculation": 661,
+        "CBSE": 196,
+        "Government School": 426,
+        "State Board": 705,
+        "ICSE": 20,
+        "Anglo-Indian": 4
+      }
+    },
+    "Chengalpattu": {
+      "slug": "chengalpattu",
+      "count": 1656,
+      "fileSizeKB": 128.9,
+      "boards": {
+        "CBSE": 129,
+        "Matriculation": 235,
+        "Government School": 869,
+        "State Board": 421,
+        "ICSE": 2
+      }
+    },
+    "Coimbatore": {
+      "slug": "coimbatore",
+      "count": 2190,
+      "fileSizeKB": 175.7,
+      "boards": {
+        "Matriculation": 453,
+        "CBSE": 185,
+        "State Board": 310,
+        "Government School": 1227,
+        "Anglo-Indian": 3,
+        "ICSE": 12
+      }
+    },
+    "Cuddalore": {
+      "slug": "cuddalore",
+      "count": 2278,
+      "fileSizeKB": 195.4,
+      "boards": {
+        "CBSE": 62,
+        "Government School": 1453,
+        "Matriculation": 405,
+        "State Board": 358
+      }
+    },
+    "Dharmapuri": {
+      "slug": "dharmapuri",
+      "count": 1652,
+      "fileSizeKB": 125.3,
+      "boards": {
+        "State Board": 138,
+        "Government School": 1381,
+        "Matriculation": 102,
+        "CBSE": 31
+      }
+    },
+    "Dindigul": {
+      "slug": "dindigul",
+      "count": 2045,
+      "fileSizeKB": 158.6,
+      "boards": {
+        "CBSE": 68,
+        "State Board": 442,
+        "Government School": 1339,
+        "IB / ICSE": 1,
+        "Matriculation": 194,
+        "ICSE": 1
+      }
+    },
+    "Erode": {
+      "slug": "erode",
+      "count": 1834,
+      "fileSizeKB": 153,
+      "boards": {
+        "State Board": 278,
+        "Matriculation": 193,
+        "CBSE": 66,
+        "Government School": 1295,
+        "ICSE": 2
+      }
+    },
+    "Kallakurichi": {
+      "slug": "kallakurichi",
+      "count": 1185,
+      "fileSizeKB": 114.2,
+      "boards": {
+        "CBSE": 13,
+        "Matriculation": 155,
+        "Government School": 872,
+        "State Board": 145
+      }
+    },
+    "Kanchipuram": {
+      "slug": "kanchipuram",
+      "count": 897,
+      "fileSizeKB": 67.9,
+      "boards": {
+        "State Board": 178,
+        "Matriculation": 82,
+        "Government School": 536,
+        "CBSE": 100,
+        "ICSE": 1
+      }
+    },
+    "Kanyakumari": {
+      "slug": "kanyakumari",
+      "count": 1295,
+      "fileSizeKB": 98.1,
+      "boards": {
+        "CBSE": 82,
+        "State Board": 473,
+        "Government School": 532,
+        "Matriculation": 199,
+        "ICSE": 9
+      }
+    },
+    "Karur": {
+      "slug": "karur",
+      "count": 1092,
+      "fileSizeKB": 89.5,
+      "boards": {
+        "Matriculation": 123,
+        "CBSE": 31,
+        "Government School": 825,
+        "State Board": 111,
+        "ICSE": 2
+      }
+    },
+    "Krishnagiri": {
+      "slug": "krishnagiri",
+      "count": 2106,
+      "fileSizeKB": 156.3,
+      "boards": {
+        "CBSE": 48,
+        "Government School": 1719,
+        "Matriculation": 178,
+        "ICSE": 6,
+        "State Board": 155
+      }
+    },
+    "Madurai": {
+      "slug": "madurai",
+      "count": 2356,
+      "fileSizeKB": 198,
+      "boards": {
+        "CBSE": 84,
+        "Matriculation": 426,
+        "State Board": 567,
+        "Government School": 1264,
+        "ICSE": 15
+      }
+    },
+    "Mayiladuthurai": {
+      "slug": "mayiladuthurai",
+      "count": 858,
+      "fileSizeKB": 68.4,
+      "boards": {
+        "Matriculation": 153,
+        "State Board": 201,
+        "Government School": 496,
+        "CBSE": 8
+      }
+    },
+    "Nagapattinam": {
+      "slug": "nagapattinam",
+      "count": 713,
+      "fileSizeKB": 57.1,
+      "boards": {
+        "Matriculation": 97,
+        "Government School": 446,
+        "State Board": 157,
+        "CBSE": 13
+      }
+    },
+    "Namakkal": {
+      "slug": "namakkal",
+      "count": 1427,
+      "fileSizeKB": 117,
+      "boards": {
+        "State Board": 142,
+        "Government School": 1014,
+        "Matriculation": 198,
+        "CBSE": 73
+      }
+    },
+    "Nilgiris": {
+      "slug": "nilgiris",
+      "count": 743,
+      "fileSizeKB": 55.1,
+      "boards": {
+        "Anglo-Indian": 2,
+        "IB / ICSE": 1,
+        "Government School": 422,
+        "IGCSE": 1,
+        "CBSE": 21,
+        "State Board": 195,
+        "Matriculation": 87,
+        "ICSE": 14
+      }
+    },
+    "Perambalur": {
+      "slug": "perambalur",
+      "count": 534,
+      "fileSizeKB": 39.1,
+      "boards": {
+        "Matriculation": 58,
+        "Government School": 360,
+        "State Board": 94,
+        "CBSE": 22
+      }
+    },
+    "Pudukkottai": {
+      "slug": "pudukkottai",
+      "count": 1978,
+      "fileSizeKB": 186.2,
+      "boards": {
+        "Government School": 1564,
+        "CBSE": 22,
+        "State Board": 182,
+        "Matriculation": 210
+      }
+    },
+    "Ramanathapuram": {
+      "slug": "ramanathapuram",
+      "count": 1594,
+      "fileSizeKB": 152.3,
+      "boards": {
+        "Government School": 1088,
+        "CBSE": 29,
+        "Matriculation": 187,
+        "State Board": 288,
+        "ICSE": 2
+      }
+    },
+    "Ranipet": {
+      "slug": "ranipet",
+      "count": 1121,
+      "fileSizeKB": 82.7,
+      "boards": {
+        "Matriculation": 151,
+        "Government School": 756,
+        "State Board": 179,
+        "CBSE": 35
+      }
+    },
+    "Salem": {
+      "slug": "salem",
+      "count": 2550,
+      "fileSizeKB": 202.2,
+      "boards": {
+        "State Board": 289,
+        "Matriculation": 393,
+        "CBSE": 90,
+        "Government School": 1775,
+        "Anglo-Indian": 1,
+        "ICSE": 2
+      }
+    },
+    "Sivaganga": {
+      "slug": "sivaganga",
+      "count": 1603,
+      "fileSizeKB": 125.3,
+      "boards": {
+        "Matriculation": 181,
+        "Government School": 1095,
+        "CBSE": 35,
+        "State Board": 288,
+        "ICSE": 4
+      }
+    },
+    "Tenkasi": {
+      "slug": "tenkasi",
+      "count": 1331,
+      "fileSizeKB": 103,
+      "boards": {
+        "Government School": 453,
+        "State Board": 725,
+        "Matriculation": 135,
+        "CBSE": 17,
+        "ICSE": 1
+      }
+    },
+    "Thanjavur": {
+      "slug": "thanjavur",
+      "count": 2128,
+      "fileSizeKB": 171.8,
+      "boards": {
+        "State Board": 387,
+        "Matriculation": 290,
+        "CBSE": 55,
+        "Government School": 1394,
+        "ICSE": 2
+      }
+    },
+    "Theni": {
+      "slug": "theni",
+      "count": 969,
+      "fileSizeKB": 77.7,
+      "boards": {
+        "Government School": 533,
+        "Matriculation": 128,
+        "State Board": 284,
+        "CBSE": 23,
+        "ICSE": 1
+      }
+    },
+    "Thoothukudi (Tuticorin)": {
+      "slug": "thoothukudi-tuticorin",
+      "count": 1900,
+      "fileSizeKB": 148.3,
+      "boards": {
+        "Matriculation": 137,
+        "State Board": 1000,
+        "Government School": 724,
+        "Anglo-Indian": 1,
+        "CBSE": 35,
+        "ICSE": 3
+      }
+    },
+    "Tiruchirappalli (Trichy)": {
+      "slug": "tiruchirappalli-trichy",
+      "count": 2213,
+      "fileSizeKB": 171.9,
+      "boards": {
+        "Matriculation": 285,
+        "CBSE": 112,
+        "State Board": 502,
+        "Anglo-Indian": 4,
+        "Government School": 1304,
+        "ICSE": 6
+      }
+    },
+    "Tirunelveli": {
+      "slug": "tirunelveli",
+      "count": 1585,
+      "fileSizeKB": 121.9,
+      "boards": {
+        "Matriculation": 176,
+        "Government School": 490,
+        "CBSE": 67,
+        "State Board": 851,
+        "ICSE": 1
+      }
+    },
+    "Tirupathur": {
+      "slug": "tirupathur",
+      "count": 1029,
+      "fileSizeKB": 77.5,
+      "boards": {
+        "Matriculation": 143,
+        "State Board": 141,
+        "Government School": 736,
+        "CBSE": 9
+      }
+    },
+    "Tiruppur": {
+      "slug": "tiruppur",
+      "count": 1975,
+      "fileSizeKB": 157.8,
+      "boards": {
+        "Matriculation": 304,
+        "CBSE": 50,
+        "Government School": 1343,
+        "State Board": 275,
+        "ICSE": 3
+      }
+    },
+    "Tiruvallur": {
+      "slug": "tiruvallur",
+      "count": 2613,
+      "fileSizeKB": 205.1,
+      "boards": {
+        "State Board": 476,
+        "Matriculation": 531,
+        "Government School": 1486,
+        "CBSE": 119,
+        "ICSE": 1
+      }
+    },
+    "Tiruvannamalai": {
+      "slug": "tiruvannamalai",
+      "count": 2570,
+      "fileSizeKB": 189.7,
+      "boards": {
+        "State Board": 248,
+        "Government School": 2000,
+        "Matriculation": 270,
+        "CBSE": 51,
+        "ICSE": 1
+      }
+    },
+    "Tiruvarur": {
+      "slug": "tiruvarur",
+      "count": 1300,
+      "fileSizeKB": 95.9,
+      "boards": {
+        "Matriculation": 67,
+        "Government School": 948,
+        "CBSE": 21,
+        "State Board": 264
+      }
+    },
+    "Vellore": {
+      "slug": "vellore",
+      "count": 1283,
+      "fileSizeKB": 96.1,
+      "boards": {
+        "Matriculation": 214,
+        "State Board": 240,
+        "Government School": 773,
+        "ICSE": 7,
+        "CBSE": 49
+      }
+    },
+    "Viluppuram": {
+      "slug": "viluppuram",
+      "count": 1850,
+      "fileSizeKB": 174,
+      "boards": {
+        "Government School": 1295,
+        "Matriculation": 231,
+        "State Board": 278,
+        "CBSE": 46
+      }
+    },
+    "Virudhunagar": {
+      "slug": "virudhunagar",
+      "count": 1791,
+      "fileSizeKB": 149,
+      "boards": {
+        "Matriculation": 173,
+        "CBSE": 40,
+        "Government School": 1003,
+        "State Board": 570,
+        "ICSE": 5
+      }
+    },
+    "Ariyalur": {
+      "slug": "ariyalur",
+      "count": 804,
+      "fileSizeKB": 60.6,
+      "boards": {
+        "State Board": 102,
+        "Government School": 613,
+        "Matriculation": 78,
+        "CBSE": 11
+      }
+    }
+  }
+}

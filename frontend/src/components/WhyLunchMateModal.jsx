@@ -44,7 +44,7 @@ export const WhyLunchMateModal = ({ isOpen, onClose, onExplorePlans }) => {
               ? 'linear-gradient(145deg, rgba(22, 16, 12, 0.98) 0%, rgba(12, 15, 26, 0.99) 100%)' 
               : 'linear-gradient(145deg, rgba(255, 255, 255, 0.99) 0%, rgba(254, 243, 235, 0.99) 100%)',
             borderRadius: 26,
-            padding: '32px 36px',
+            padding: 'clamp(20px, 3.5vw, 32px) clamp(16px, 3.5vw, 36px)',
             position: 'relative',
           }}
         >
@@ -145,7 +145,7 @@ export const WhyLunchMateModal = ({ isOpen, onClose, onExplorePlans }) => {
             </span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 16 }}>
             {/* PILLAR A */}
             <div style={{
               background: darkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.85)',
@@ -272,7 +272,7 @@ export const WhyLunchMateModal = ({ isOpen, onClose, onExplorePlans }) => {
             </h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 16 }}>
             {/* Beneficiary 1: Parents & Kids */}
             <div style={{
               background: darkMode ? 'rgba(249, 115, 22, 0.08)' : 'rgba(255, 247, 237, 0.9)',

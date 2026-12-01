@@ -129,7 +129,7 @@ export const SplashScreen = ({ onFinish }) => {
             src={scooterImg}
             alt="LunchMate scooter rider"
             style={{
-              width: 240, height: 240,
+              width: 'min(62vw, 240px)', height: 'min(62vw, 240px)',
               objectFit: 'contain',
               objectPosition: 'center',
               position: 'relative',

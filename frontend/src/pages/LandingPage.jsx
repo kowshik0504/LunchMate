@@ -136,7 +136,7 @@ const PricingCalc = () => {
       </div>
 
       {/* Result Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
+      <div className="lm-grid-2-compact" style={{ marginBottom: 20 }}>
         <div style={{ background: 'rgba(13,148,136,0.06)', borderRadius: 14, padding: '14px 16px', border: '1px solid rgba(13,148,136,0.15)' }}>
           <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
             <Clock size={12} color="#0D9488" /> ETA
@@ -225,19 +225,19 @@ export const LandingPage = () => {
       <div className="noise-overlay" />
 
       {/* ── HERO ─────────────────────────────────────────── */}
-      <section id="home" style={{ position: 'relative', zIndex: 1, paddingTop: 130, paddingBottom: 100, overflow: 'hidden' }}
+      <section id="home" style={{ position: 'relative', zIndex: 1, paddingTop: 'calc(clamp(94px, 11vw, 130px) + env(safe-area-inset-top, 0px))', paddingBottom: 'clamp(56px, 8vw, 100px)', overflow: 'hidden' }}
         onMouseMove={handleHeroMouse} onMouseLeave={handleHeroLeave}>
 
         {/* Decorative warm glow blobs */}
-        <div style={{ position: 'absolute', top: -80, right: -100, width: 500, height: 500,
+        <div style={{ position: 'absolute', top: -80, right: -100, width: 'min(90vw, 500px)', height: 'min(90vw, 500px)',
           background: 'radial-gradient(circle, rgba(249,115,22,0.1) 0%, transparent 68%)',
           filter: 'blur(40px)', pointerEvents: 'none' }} />
-        <div style={{ position: 'absolute', bottom: -60, left: -100, width: 400, height: 400,
+        <div style={{ position: 'absolute', bottom: -60, left: -100, width: 'min(80vw, 400px)', height: 'min(80vw, 400px)',
           background: 'radial-gradient(circle, rgba(13,148,136,0.08) 0%, transparent 68%)',
           filter: 'blur(40px)', pointerEvents: 'none' }} />
 
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 64, alignItems: 'center' }}>
+          <div className="lm-hero-grid">
 
             {/* Left — Text */}
             <div>
@@ -247,7 +247,7 @@ export const LandingPage = () => {
                 Home-to-School Lunch Platform
               </div>
 
-              <h1 className="reveal reveal-delay-1" style={{ fontSize: '4.4rem', marginBottom: 22, lineHeight: 1.05 }}>
+              <h1 className="reveal reveal-delay-1" style={{ fontSize: 'clamp(2.2rem, 6.2vw, 4.4rem)', marginBottom: 22, lineHeight: 1.05 }}>
                 Delivering<br />
                 <span className="grad-saffron italic-serif">Home,</span><br />
                 Not Just Food.
@@ -303,15 +303,14 @@ export const LandingPage = () => {
       </div>
 
       {/* ── ANIMATED STATS GRID ───────────────────────────── */}
-      <section style={{ padding: '90px 0', background: 'var(--bg-section)' }}>
+      <section style={{ padding: 'clamp(44px, 6vw, 90px) 0', background: 'var(--bg-section)' }}>
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 2 }}>
+          <div className="lm-stats-4">
             {stats.map((s, i) => (
-              <div key={i} className="reveal" style={{
-                textAlign: 'center', padding: '36px 20px',
-                borderRight: i < stats.length - 1 ? '1px solid var(--border-light)' : 'none',
+              <div key={i} className="reveal lm-stat-item" style={{
+                textAlign: 'center', padding: 'clamp(22px, 3vw, 36px) 14px',
               }}>
-                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: '3rem', fontWeight: 700,
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 'clamp(2rem, 4.5vw, 3rem)', fontWeight: 700,
                   color: i % 2 === 0 ? '#F97316' : '#0D9488', letterSpacing: '-0.02em', lineHeight: 1 }}>
                   <CountUp target={s.val} suffix={s.suffix} />
                 </div>
@@ -323,12 +322,12 @@ export const LandingPage = () => {
       </section>
 
       {/* ── HOW IT WORKS / SIMPLE WORKFLOW ── */}
-      <section id="workflow" style={{ padding: '110px 0', background: 'var(--bg-base)' }}>
+      <section id="workflow" style={{ padding: 'clamp(56px, 8vw, 110px) 0', background: 'var(--bg-base)' }}>
         <span id="track" style={{ display: 'none' }} />
         <div className="container">
-          <div style={{ textAlign: 'center', maxWidth: 600, margin: '0 auto 72px' }}>
+          <div style={{ textAlign: 'center', maxWidth: 600, margin: '0 auto clamp(36px, 6vw, 72px)' }}>
             <div className="section-badge reveal" style={{ marginBottom: 18 }}>Simple Workflow</div>
-            <h2 className="reveal reveal-delay-1" style={{ fontSize: '3.2rem', marginBottom: 16 }}>
+            <h2 className="reveal reveal-delay-1" style={{ fontSize: 'clamp(1.95rem, 5vw, 3.2rem)', marginBottom: 16 }}>
               Four steps.<br />
               <span className="italic-serif grad-teal">Zero complexity.</span>
             </h2>
@@ -338,8 +337,8 @@ export const LandingPage = () => {
           </div>
 
           {/* Step cards with connector */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 20, position: 'relative' }}>
-            <div style={{
+          <div className="lm-steps-4">
+            <div className="lm-steps-connector" style={{
               position: 'absolute', top: 48, left: '12.5%', right: '12.5%',
               height: 1, background: 'linear-gradient(90deg, #F97316, #D97706, #0D9488, #15803D)',
               opacity: 0.2, zIndex: 0,
@@ -372,13 +371,13 @@ export const LandingPage = () => {
       </section>
 
       {/* ── PLATFORM FEATURES ── */}
-      <section id="features" style={{ padding: '80px 0 110px', background: 'var(--bg-section)' }}>
+      <section id="features" style={{ padding: 'clamp(52px, 7vw, 80px) 0 clamp(60px, 8vw, 110px)', background: 'var(--bg-section)' }}>
         <span id="menu" style={{ display: 'none' }} />
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '5fr 7fr', gap: 70, alignItems: 'center', marginBottom: 72 }}>
+          <div className="lm-split-5-7" style={{ marginBottom: 'clamp(36px, 6vw, 72px)' }}>
             <div>
               <div className="section-badge reveal-left" style={{ marginBottom: 18 }}>Platform Features</div>
-              <h2 className="reveal-left reveal-delay-1" style={{ fontSize: '3rem', marginBottom: 0 }}>
+              <h2 className="reveal-left reveal-delay-1" style={{ fontSize: 'clamp(1.9rem, 4.8vw, 3rem)', marginBottom: 0 }}>
                 Built for trust.<br />
                 <span className="italic-serif grad-saffron">Designed for parents.</span>
               </h2>
@@ -388,7 +387,7 @@ export const LandingPage = () => {
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 20 }}>
+          <div className="lm-features-3">
             {features.map((f, i) => (
               <div key={i} className={`reveal reveal-delay-${(i % 3) + 1} card-lift`} style={{
                 background: 'var(--bg-card)', borderRadius: 22, padding: 26,
@@ -409,12 +408,12 @@ export const LandingPage = () => {
       </section>
 
       {/* ── PRICING CALCULATOR ───────────────────────────── */}
-      <section style={{ padding: '90px 0 110px', background: 'var(--bg-base)' }}>
+      <section style={{ padding: 'clamp(56px, 7.5vw, 90px) 0 clamp(60px, 8vw, 110px)', background: 'var(--bg-base)' }}>
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 70, alignItems: 'center' }}>
+          <div className="lm-split-even">
             <div>
               <div className="section-badge reveal-left" style={{ marginBottom: 18 }}>Transparent Pricing</div>
-              <h2 className="reveal-left reveal-delay-1" style={{ fontSize: '3rem', marginBottom: 20 }}>
+              <h2 className="reveal-left reveal-delay-1" style={{ fontSize: 'clamp(1.9rem, 4.8vw, 3rem)', marginBottom: 20 }}>
                 Fair fares.<br />
                 <span className="italic-serif grad-teal">No hidden fees.</span>
               </h2>
@@ -445,15 +444,15 @@ export const LandingPage = () => {
       </section>
 
       {/* ── SUBSCRIPTION PLANS ── */}
-      <section id="pricing" style={{ padding: '90px 0 110px', background: 'var(--bg-dark)' }} className="dark-section">
+      <section id="pricing" style={{ padding: 'clamp(56px, 7.5vw, 90px) 0 clamp(64px, 8vw, 110px)', background: 'var(--bg-dark)' }} className="dark-section">
         <span id="testimonials" style={{ display: 'none' }} />
         <div className="container">
-          <div style={{ textAlign: 'center', marginBottom: 60 }}>
+          <div style={{ textAlign: 'center', marginBottom: 'clamp(36px, 5vw, 60px)' }}>
             <div className="section-badge reveal" style={{ marginBottom: 18,
               background: 'rgba(249,115,22,0.12)', borderColor: 'rgba(249,115,22,0.3)', color: '#FCA87A' }}>
               Subscription Plans
             </div>
-            <h2 className="reveal reveal-delay-1" style={{ fontSize: '3rem' }}>
+            <h2 className="reveal reveal-delay-1" style={{ fontSize: 'clamp(1.9rem, 4.8vw, 3rem)' }}>
               Choose your <span className="italic-serif grad-saffron">cadence.</span>
             </h2>
             <p className="reveal reveal-delay-2" style={{ color: 'rgba(255,255,255,0.45)', marginTop: 14, maxWidth: 440, margin: '14px auto 0', fontSize: '0.94rem', lineHeight: 1.7 }}>
@@ -461,7 +460,7 @@ export const LandingPage = () => {
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 24 }}>
             {subscriptionPlans.map((plan, i) => (
               <div key={plan.id} className={`reveal reveal-delay-${i + 1} card-lift`} style={{
                 background: plan.popular ? 'rgba(249,115,22,0.08)' : 'rgba(255,255,255,0.04)',
@@ -525,12 +524,12 @@ export const LandingPage = () => {
       </section>
 
       {/* ── FINAL CTA / START TODAY ── */}
-      <section id="start" style={{ padding: '110px 0 130px', background: 'var(--bg-section)' }}>
+      <section id="start" style={{ padding: 'clamp(56px, 8vw, 110px) 0 clamp(72px, 9vw, 130px)', background: 'var(--bg-section)' }}>
         <span id="faq" style={{ display: 'none' }} />
         <div className="container">
-          <div className="reveal" style={{
+          <div className="reveal lm-landing-cta" style={{
             background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-            borderRadius: 36, padding: '80px 60px', textAlign: 'center',
+            borderRadius: 36, textAlign: 'center',
             boxShadow: '0 40px 120px rgba(26,18,11,0.1)', position: 'relative', overflow: 'hidden',
           }}>
             {/* Decorative blobs */}
@@ -542,7 +541,7 @@ export const LandingPage = () => {
               filter: 'blur(30px)', pointerEvents: 'none' }} />
 
             <div className="section-badge" style={{ marginBottom: 22, display: 'inline-flex' }}>Start Today</div>
-            <h2 style={{ fontSize: '3.4rem', marginBottom: 18, position: 'relative', zIndex: 1 }}>
+            <h2 style={{ fontSize: 'clamp(1.9rem, 5vw, 3.4rem)', marginBottom: 18, position: 'relative', zIndex: 1 }}>
               Your child deserves<br />
               <span className="italic-serif grad-saffron">a hot home meal. Every day.</span>
             </h2>
@@ -568,7 +567,7 @@ export const LandingPage = () => {
       </section>
 
       {/* ── FOOTER ────────────────────────────────────────── */}
-      <footer style={{ background: 'var(--bg-dark)', borderTop: '1px solid rgba(255,255,255,0.06)', padding: '44px 0' }}>
+      <footer style={{ background: 'var(--bg-dark)', borderTop: '1px solid rgba(255,255,255,0.06)', padding: '44px 0 calc(44px + env(safe-area-inset-bottom, 0px))' }}>
         <div className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{

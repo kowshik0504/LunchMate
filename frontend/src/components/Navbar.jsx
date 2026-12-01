@@ -228,8 +228,8 @@ export const Navbar = ({ onOpenAIChat }) => {
               <User size={14} /> Sign In
             </button>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{
+            <div className="lm-role-group" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div className="lm-role-pill" style={{
                 background: activeRole === 'parent' 
                   ? (darkMode ? 'linear-gradient(135deg, rgba(249,115,22,0.18) 0%, rgba(234,88,12,0.10) 100%)' : 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)')
                   : activeRole === 'driver' 
@@ -312,8 +312,10 @@ export const Navbar = ({ onOpenAIChat }) => {
                 }}
                 onMouseEnter={e => { e.currentTarget.style.background = '#EF4444'; e.currentTarget.style.color = '#fff'; }}
                 onMouseLeave={e => { e.currentTarget.style.background = 'rgba(239,68,68,0.08)'; e.currentTarget.style.color = '#EF4444'; }}
+                aria-label="Exit portal"
+                title="Exit portal"
               >
-                <LogOut size={12} /> Exit
+                <LogOut size={12} /> <span className="lm-exit-label">Exit</span>
               </button>
             </div>
           )}
@@ -346,8 +348,10 @@ export const Navbar = ({ onOpenAIChat }) => {
               color: 'white',
               boxShadow: '0 4px 14px rgba(13,148,136,0.35)',
             }}
+            aria-label="AI Help"
+            title="AI Help"
           >
-            <Bot size={15} /> AI Help
+            <Bot size={15} /> <span>AI<span className="lm-ai-help-suffix"> Help</span></span>
           </button>
 
           {/* Mobile hamburger toggle (shows only on narrow screens / high zoom) */}

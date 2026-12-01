@@ -91,13 +91,13 @@ export const DriverDashboard = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-base)', padding: '40px 0 80px' }}>
+    <div style={{ minHeight: '100dvh', background: 'var(--bg-base)', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
       <div className="noise-overlay" />
       
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         
         {/* Hero Section */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 64, alignItems: 'center', marginBottom: 60, marginTop: 20 }}>
+        <div className="lm-hero-grid" style={{ marginBottom: 'clamp(32px, 5vw, 60px)', marginTop: 16 }}>
           {/* Left Text */}
           <div>
             <div className="section-badge reveal" style={{ marginBottom: 20, background: 'rgba(13,148,136,0.1)', color: '#0D9488', borderColor: 'rgba(13,148,136,0.2)' }}>
@@ -105,7 +105,7 @@ export const DriverDashboard = () => {
             </div>
             
             <div className="reveal reveal-delay-1" style={{ marginBottom: 16 }}>
-              <h1 style={{ fontSize: '3.2rem', fontFamily: 'var(--font-display)', fontWeight: 700, color: 'var(--text-heading)', margin: 0, lineHeight: 1.05 }}>
+              <h1 style={{ fontSize: 'clamp(1.9rem, 4.8vw, 3.2rem)', fontFamily: 'var(--font-display)', fontWeight: 700, color: 'var(--text-heading)', margin: 0, lineHeight: 1.05 }}>
                 {activeDriver.name}
               </h1>
             </div>
@@ -158,7 +158,7 @@ export const DriverDashboard = () => {
         </div>
 
         {/* Tab Navigation */}
-        <div className="reveal reveal-delay-1" style={{ display: 'flex', gap: 12, marginBottom: 30, borderBottom: '1px solid var(--border-light)', paddingBottom: 14 }}>
+        <div className="reveal reveal-delay-1 lm-tab-bar" style={{ marginBottom: 30, borderBottom: '1px solid var(--border-light)', paddingBottom: 14 }}>
           {[
             { id: 'home', label: '🗺️ Route Dashboard' },
             { id: 'earnings', label: '💰 Earnings & Payments' },
@@ -213,8 +213,8 @@ export const DriverDashboard = () => {
 
             {/* Active Assigned Order */}
             {assignedOrder && (
-              <div className="card reveal" style={{ padding: 36, marginBottom: 40, border: '2px solid rgba(13,148,136,0.4)', boxShadow: '0 16px 40px rgba(13,148,136,0.1)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+              <div className="card reveal" style={{ padding: 'clamp(18px, 3.5vw, 36px)', marginBottom: 40, border: '2px solid rgba(13,148,136,0.4)', boxShadow: '0 16px 40px rgba(13,148,136,0.1)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span className="animate-pulse-dot" style={{ width: 8, height: 8, borderRadius: '50%', background: '#0D9488', display: 'inline-block' }} />
                     <span style={{ color: '#0D9488', fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.08em', fontFamily: 'var(--font-ui)' }}>
@@ -227,7 +227,7 @@ export const DriverDashboard = () => {
                   </button>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 30 }}>
+                <div className="lm-grid-2" style={{ marginBottom: 30 }}>
                   <div style={{ background: 'rgba(249,115,22,0.06)', padding: 22, borderRadius: 20, border: '1.5px solid rgba(249,115,22,0.25)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                       <span style={{ color: '#F97316', fontWeight: 800, fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -270,8 +270,9 @@ export const DriverDashboard = () => {
                       >
                         <Navigation size={13} /> Open in Google Maps
                       </a>
+                      {assignedOrder.parentPhone && (
                       <a
-                        href={`tel:${assignedOrder.parentPhone || '+919444155667'}`}
+                        href={`tel:${assignedOrder.parentPhone}`}
                         style={{
                           background: 'rgba(16,185,129,0.12)',
                           color: '#059669', border: '1px solid rgba(16,185,129,0.3)',
@@ -282,6 +283,7 @@ export const DriverDashboard = () => {
                       >
                         <Phone size={13} /> Call Parent
                       </a>
+                      )}
                     </div>
                   </div>
 
@@ -372,7 +374,7 @@ export const DriverDashboard = () => {
                   No pending delivery requests nearby. Searching for parents preparing lunch...
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 24 }}>
                   {availableOrders.map((ord, i) => (
                     <div key={ord.id} className={`card reveal-scale reveal-delay-${(i%3)+1} card-lift`} style={{ padding: 26, border: '1px solid rgba(249,115,22,0.2)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
@@ -411,7 +413,7 @@ export const DriverDashboard = () => {
                 Earnings Breakdown
               </h3>
               
-                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, marginBottom: 40 }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 24, marginBottom: 40 }}>
                   <div className="card" style={{ padding: 30, background: 'linear-gradient(135deg, rgba(21,128,61,0.05) 0%, rgba(21,128,61,0.15) 100%)', border: '1px solid rgba(21,128,61,0.2)' }}>
                     <h4 style={{ color: '#15803D', fontSize: '1.1rem', marginBottom: 12 }}>Emergency Deliveries</h4>
                     <div style={{ fontSize: '2.5rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: '#15803D', marginBottom: 8 }}>₹850</div>

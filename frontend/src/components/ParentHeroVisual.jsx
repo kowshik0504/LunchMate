@@ -76,8 +76,8 @@ export const ParentHeroVisual = () => {
       </div>
 
       {/* Floating Badges */}
-      <div className="animate-float" style={{
-        position: 'absolute', top: 24, left: -20, zIndex: 10,
+      <div className="animate-float lm-hero-float-left" style={{
+        position: 'absolute', top: 24, zIndex: 10,
         background: darkMode ? 'rgba(15, 23, 42, 0.90)' : 'rgba(255, 255, 255, 0.92)',
         backdropFilter: 'blur(16px)',
         WebkitBackdropFilter: 'blur(16px)',
@@ -98,8 +98,8 @@ export const ParentHeroVisual = () => {
         </div>
       </div>
 
-      <div className="animate-float-delayed" style={{
-        position: 'absolute', bottom: 75, right: -15, zIndex: 10,
+      <div className="animate-float-delayed lm-hero-float-right" style={{
+        position: 'absolute', bottom: 75, zIndex: 10,
         background: darkMode ? 'rgba(15, 23, 42, 0.90)' : 'rgba(255, 255, 255, 0.92)',
         backdropFilter: 'blur(16px)',
         WebkitBackdropFilter: 'blur(16px)',

@@ -139,12 +139,8 @@ export const DriverActiveRide = ({ order, onBack }) => {
   };
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9999,
-      background: 'var(--bg-base)', display: 'grid', gridTemplateColumns: '1fr 400px',
-      fontFamily: 'var(--font-ui)'
-    }}>
-      <div style={{ position: 'relative', height: '100%' }}>
+    <div className="lm-active-ride-shell">
+      <div className="lm-active-ride-map">
         <MapContainer bounds={mapBounds} boundsOptions={{ padding: [80, 80] }} zoomControl={false} style={{ width: '100%', height: '100%', background: darkMode ? '#070B14' : '#f8f9fa' }}>
           <TileLayer 
             url={darkMode 
@@ -158,11 +154,11 @@ export const DriverActiveRide = ({ order, onBack }) => {
           <Marker position={driverPosition} icon={getBikeIcon(order.driverName)} />
         </MapContainer>
         
-        <div style={{ position: 'absolute', top: 30, left: '50%', transform: 'translateX(-50%)', zIndex: 1000, 
+        <div className="lm-active-ride-pill" style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', zIndex: 1000, 
           background: 'rgba(10,18,36,0.95)', backdropFilter: 'blur(10px)', border: '1px solid rgba(255,255,255,0.1)', 
-          padding: '12px 24px', borderRadius: 99, color: 'white', display: 'flex', alignItems: 'center', gap: 10, boxShadow: '0 8px 32px rgba(0,0,0,0.5)' }}>
-          <Navigation size={18} color="#10B981" />
-          <span style={{ fontWeight: 600, letterSpacing: '0.05em' }}>
+          padding: '10px 18px', borderRadius: 99, color: 'white', display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 8px 32px rgba(0,0,0,0.5)', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
+          <Navigation size={16} color="#10B981" style={{ flexShrink: 0 }} />
+          <span style={{ fontWeight: 600, letterSpacing: '0.05em', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {isHeadingToPickup ? 'NAVIGATING TO PICKUP' : 
              isAtPickup ? 'WAITING AT PICKUP' : 
              isHeadingToSchool ? 'NAVIGATING TO DROP' : 'ARRIVED AT DESTINATION'}
@@ -170,19 +166,19 @@ export const DriverActiveRide = ({ order, onBack }) => {
         </div>
       </div>
 
-      <div style={{ background: darkMode ? '#0a0a0a' : '#fff', borderLeft: '1px solid var(--border-light)', display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div className="lm-active-ride-panel" style={{ background: darkMode ? '#0a0a0a' : '#fff' }}>
         
-        <div style={{ padding: '24px 30px', borderBottom: '1px solid var(--border-light)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ padding: 'clamp(14px, 3vw, 24px) clamp(16px, 3vw, 30px)', borderBottom: '1px solid var(--border-light)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '0.05em', marginBottom: 4 }}>ACTIVE RIDE</div>
             <div style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 700, color: 'var(--text-heading)' }}>{order.id}</div>
           </div>
-          <button onClick={onBack} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+          <button onClick={onBack} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 6 }}>
             <X size={24} />
           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '30px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: 'clamp(16px, 3vw, 30px)' }}>
           
           <div style={{ marginBottom: 30 }}>
             <div style={{ display: 'flex', gap: 14, marginBottom: 16 }}>

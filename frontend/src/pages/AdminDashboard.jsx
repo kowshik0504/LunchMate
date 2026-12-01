@@ -41,8 +41,9 @@ export const AdminDashboard = () => {
   } = useAppState();
 
   const [activeTab, setActiveTab] = useState('verification');
-  const [selectedChat, setSelectedChat] = useState(escalatedChats[0] || null);
+  const [selectedChatId, setSelectedChatId] = useState(escalatedChats[0]?.id || null);
   const [adminReplyText, setAdminReplyText] = useState('');
+  const selectedChat = escalatedChats.find((c) => c.id === selectedChatId) || escalatedChats[0] || null;
   const [reviewingDriver, setReviewingDriver] = useState(null);
 
   useEffect(() => {
@@ -62,11 +63,17 @@ export const AdminDashboard = () => {
   const pendingDrivers = drivers.filter(d => d.status === 'Pending Verification');
   const verifiedDrivers = drivers.filter(d => d.status === 'Verified');
 
+  const handleSendAdminReply = (resolveAfter = true, customText = null) => {
+    const textToSend = (customText ?? adminReplyText).trim();
+    if (!selectedChat || !textToSend) return;
+    resolveEscalatedChat(selectedChat.id, textToSend, !resolveAfter);
+    if (!customText) setAdminReplyText('');
+    showToast(resolveAfter ? `Ticket #${selectedChat.id} resolved.` : `Reply sent on #${selectedChat.id}.`);
+  };
+
   const handleResolveChat = (e) => {
     e.preventDefault();
-    if (!selectedChat || !adminReplyText.trim()) return;
-    resolveEscalatedChat(selectedChat.id, adminReplyText.trim());
-    setAdminReplyText('');
+    handleSendAdminReply(true);
   };
 
   const headerRef = useRef(null);
@@ -84,19 +91,19 @@ export const AdminDashboard = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-base)', padding: '40px 0 80px' }}>
+    <div style={{ minHeight: '100dvh', background: 'var(--bg-base)', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
       <div className="noise-overlay" />
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         
         {/* Hero Section */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 64, alignItems: 'center', marginBottom: 60, marginTop: 20 }}>
+        <div className="lm-hero-grid" style={{ marginBottom: 'clamp(32px, 5vw, 60px)', marginTop: 16 }}>
           {/* Left Text */}
           <div>
             <div className="section-badge reveal" style={{ marginBottom: 20, background: 'rgba(217,119,6,0.1)', color: '#D97706', borderColor: 'rgba(217,119,6,0.2)' }}>
               Master Control Panel
             </div>
             
-            <h1 className="reveal reveal-delay-1" style={{ fontSize: '3.6rem', marginBottom: 16, lineHeight: 1.05 }}>
+            <h1 className="reveal reveal-delay-1" style={{ fontSize: 'clamp(2rem, 5vw, 3.6rem)', marginBottom: 16, lineHeight: 1.05 }}>
               Platform Operations <br />
               <span className="grad-saffron italic-serif">At a Glance.</span>
             </h1>
@@ -134,7 +141,7 @@ export const AdminDashboard = () => {
         </div>
 
         {/* Tab Navigation */}
-        <div className="reveal reveal-delay-1" style={{ display: 'flex', gap: 12, marginBottom: 30, borderBottom: '1px solid var(--border-light)', paddingBottom: 14 }}>
+        <div className="reveal reveal-delay-1 lm-tab-bar" style={{ marginBottom: 30, borderBottom: '1px solid var(--border-light)', paddingBottom: 14 }}>
           {[
             { id: 'verification', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><FileText size={16} /> Driver Approvals ({pendingDrivers.length})</span> },
             { id: 'schoolApprovals', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><GraduationCap size={16} /> Unlisted Schools ({pendingSchools.length})</span> },
@@ -176,14 +183,14 @@ export const AdminDashboard = () => {
                 <button onClick={() => setReviewingDriver(null)} className="btn-outline" style={{ marginBottom: 24, padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
                   ← Back to Approvals
                 </button>
-                <div className="card" style={{ padding: 40, border: '1px solid rgba(249,115,22,0.3)', position: 'relative' }}>
-                  <span style={{ position: 'absolute', top: 32, right: 32, background: 'rgba(249,115,22,0.1)', color: '#F97316', padding: '6px 16px', borderRadius: 12, fontSize: '0.85rem', fontWeight: 600 }}>
+                <div className="card" style={{ padding: 'clamp(20px, 3.5vw, 40px)', border: '1px solid rgba(249,115,22,0.3)', position: 'relative' }}>
+                  <span style={{ position: 'absolute', top: 'clamp(16px, 3vw, 32px)', right: 'clamp(16px, 3vw, 32px)', background: 'rgba(249,115,22,0.1)', color: '#F97316', padding: '6px 14px', borderRadius: 12, fontSize: '0.82rem', fontWeight: 600 }}>
                     In Review
                   </span>
-                  <h3 style={{ fontSize: '2rem', fontFamily: 'var(--font-display)', marginBottom: 8, color: 'var(--text-heading)' }}>{reviewingDriver.name}</h3>
-                  <p style={{ color: '#F97316', marginBottom: 32, fontWeight: 600 }}>{reviewingDriver.area} • {reviewingDriver.phone}</p>
+                  <h3 style={{ fontSize: 'clamp(1.4rem, 3.5vw, 2rem)', fontFamily: 'var(--font-display)', marginBottom: 8, color: 'var(--text-heading)', paddingRight: 96 }}>{reviewingDriver.name}</h3>
+                  <p style={{ color: '#F97316', marginBottom: 28, fontWeight: 600 }}>{reviewingDriver.area} • {reviewingDriver.phone}</p>
                   
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 40 }}>
+                  <div className="lm-grid-2" style={{ marginBottom: 32 }}>
                     <div style={{ background: 'var(--bg-card-warm)', padding: 24, borderRadius: 16, border: '1px solid var(--border-light)' }}>
                       <h4 style={{ marginBottom: 20, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Bike size={18} /> Vehicle Information
@@ -215,7 +222,7 @@ export const AdminDashboard = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 16 }}>
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     <button 
                       onClick={() => { 
                         verifyDriverStatus(reviewingDriver.id, 'Verified'); 
@@ -249,7 +256,7 @@ export const AdminDashboard = () => {
                     <CheckCircle2 size={20} style={{ verticalAlign: 'middle', marginRight: 8 }} color="#15803D" /> All submitted driver KYC applications have been reviewed!
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 24 }}>
                     {pendingDrivers.map((drv, i) => (
                       <div key={drv.id} className={'card reveal-scale reveal-delay-' + ((i%3)+1) + ' card-lift'} style={{ padding: 26, border: '1px solid rgba(249,115,22,0.3)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
@@ -278,7 +285,7 @@ export const AdminDashboard = () => {
                 )}
 
                 <h3 className="reveal-left" style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', margin: '48px 0 20px', color: 'var(--text-heading)' }}>Active Verified Drivers ({verifiedDrivers.length})</h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
                   {verifiedDrivers.map((drv, i) => (
                     <div key={drv.id} className={'card reveal-up reveal-delay-' + ((i%5)+1) + ' card-lift'} style={{ padding: 20 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -350,7 +357,7 @@ export const AdminDashboard = () => {
                   All unlisted school submissions have been verified and approved into the registry!
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 20 }}>
                   {pendingSchools.map((sch) => (
                     <div
                       key={sch.id}
@@ -501,7 +508,7 @@ export const AdminDashboard = () => {
                 <h3 className="reveal-left" style={{ fontSize: '1.3rem', fontFamily: 'var(--font-display)', color: 'var(--text-heading)', marginBottom: 16 }}>
                   Active Approved Schools in Registry ({approvedSchools.length})
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
                   {approvedSchools.map((sch) => (
                     <div
                       key={sch.id}
@@ -574,8 +581,9 @@ export const AdminDashboard = () => {
 
         {/* TAB 3: LIVE FLEET */}
         {activeTab === 'activeOrders' && (
-          <div className="card reveal" style={{ padding: 36 }}>
-            <h3 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', marginBottom: 24, color: 'var(--text-heading)' }}>Live Deliveries Fleet Overview</h3>
+          <div className="card reveal" style={{ padding: 'clamp(16px, 3.5vw, 36px)' }}>
+            <h3 style={{ fontSize: 'clamp(1.15rem, 2.5vw, 1.4rem)', fontFamily: 'var(--font-display)', marginBottom: 24, color: 'var(--text-heading)' }}>Live Deliveries Fleet Overview</h3>
+            <div className="lm-table-scroll">
             <table className="premium-table reveal-up reveal-delay-1">
               <thead>
                 <tr>
@@ -610,79 +618,279 @@ export const AdminDashboard = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
         {/* TAB 4: AI SUPPORT */}
         {activeTab === 'supportEscalation' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 28 }}>
+          <div className="lm-split-1-15">
             
             {/* Left Queue */}
-            <div className="card reveal-left" style={{ padding: 26, background: 'var(--bg-card-warm)' }}>
-              <h4 style={{ color: '#D97706', fontSize: '1.1rem', fontFamily: 'var(--font-display)', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <AlertTriangle size={18} /> Escalated Chats ({escalatedChats.length})
-              </h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {escalatedChats.map((chat) => (
-                  <div
-                    key={chat.id}
-                    onClick={() => setSelectedChat(chat)}
-                    className="card-lift"
-                    style={{
-                      background: selectedChat?.id === chat.id ? 'rgba(217,119,6,0.1)' : 'var(--bg-card)',
-                      border: selectedChat?.id === chat.id ? '1px solid rgba(217,119,6,0.4)' : '1px solid var(--border-light)',
-                      borderRadius: 18, padding: 18, cursor: 'pointer', transition: 'all 0.2s ease',
-                      boxShadow: selectedChat?.id === chat.id ? '0 8px 24px rgba(217,119,6,0.15)' : 'var(--shadow-sm)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <strong style={{ color: 'var(--text-heading)', fontSize: '0.95rem' }}>{chat.userName} ({chat.userRole})</strong>
-                      <span style={{ fontSize: '0.75rem', color: chat.status === 'Open' ? '#F97316' : '#15803D', fontWeight: 700 }}>{chat.status}</span>
-                    </div>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Reason: {chat.reason}</p>
-                  </div>
-                ))}
+            <div className="card reveal-left" style={{ padding: 24, background: 'var(--bg-card-warm)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+                <h4 style={{ color: '#D97706', fontSize: '1.1rem', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <AlertTriangle size={18} /> Support Queue ({escalatedChats.length})
+                </h4>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#EA580C' }}>
+                  {escalatedChats.filter((c) => c.status === 'Open').length} Open
+                </span>
               </div>
+
+              {escalatedChats.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                  No escalated support tickets right now.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {escalatedChats.map((chat) => {
+                    const isSelected = selectedChat?.id === chat.id;
+                    const priColor =
+                      chat.priority === 'CRITICAL'
+                        ? '#DC2626'
+                        : chat.priority === 'HIGH'
+                        ? '#EA580C'
+                        : '#0D9488';
+                    return (
+                      <div
+                        key={chat.id}
+                        data-testid={`escalated-ticket-${chat.id}`}
+                        onClick={() => setSelectedChatId(chat.id)}
+                        className="card-lift"
+                        style={{
+                          background: isSelected ? 'rgba(217,119,6,0.1)' : 'var(--bg-card)',
+                          border: isSelected ? '1px solid rgba(217,119,6,0.45)' : '1px solid var(--border-light)',
+                          borderRadius: 16,
+                          padding: 16,
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease',
+                          boxShadow: isSelected ? '0 8px 24px rgba(217,119,6,0.15)' : 'var(--shadow-sm)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                          <strong style={{ color: 'var(--text-heading)', fontSize: '0.92rem' }}>
+                            {chat.userName} ({chat.userRole})
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              color: chat.status === 'Open' ? '#F97316' : '#15803D',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {chat.status}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 700, color: priColor, background: `${priColor}18`, padding: '2px 7px', borderRadius: 99 }}>
+                            {chat.priority || 'NORMAL'}
+                          </span>
+                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                            #{chat.id}
+                          </span>
+                          {chat.orderId && (
+                            <span style={{ fontSize: '0.7rem', color: '#D97706', fontWeight: 600 }}>
+                              Order #{chat.orderId}
+                            </span>
+                          )}
+                        </div>
+
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>
+                          {chat.reason}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Right Chat Takeover */}
             {selectedChat ? (
-              <div className="card reveal-right reveal-delay-1" style={{ padding: 32, display: 'flex', flexDirection: 'column', height: 560 }}>
-                <div style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 16, marginBottom: 20 }}>
-                  <h4 style={{ color: 'var(--text-heading)', fontFamily: 'var(--font-display)', fontSize: '1.25rem' }}>Live Chat Takeover — {selectedChat.userName}</h4>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 4 }}>Full AI transcript available before responding.</p>
+              <div className="card reveal-right reveal-delay-1" style={{ padding: 26, display: 'flex', flexDirection: 'column', minHeight: 580, maxHeight: 720 }}>
+                <div style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 14, marginBottom: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <h4 style={{ color: 'var(--text-heading)', fontFamily: 'var(--font-display)', fontSize: '1.2rem', margin: 0 }}>
+                        {selectedChat.userName} • #{selectedChat.id}
+                      </h4>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                        <span>Role: <strong>{selectedChat.userRole}</strong></span>
+                        <span>Phone: <strong>{selectedChat.userPhone || 'Not Provided'}</strong></span>
+                        {selectedChat.orderId && <span>Order: <strong>#{selectedChat.orderId}</strong></span>}
+                        {selectedChat.schoolName && <span>School: <strong>{selectedChat.schoolName}</strong></span>}
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        padding: '4px 10px',
+                        borderRadius: 99,
+                        background: selectedChat.priority === 'CRITICAL' ? 'rgba(220,38,38,0.14)' : selectedChat.priority === 'HIGH' ? 'rgba(234,88,12,0.14)' : 'rgba(13,148,136,0.14)',
+                        color: selectedChat.priority === 'CRITICAL' ? '#DC2626' : selectedChat.priority === 'HIGH' ? '#EA580C' : '#0D9488',
+                      }}
+                    >
+                      {selectedChat.priority || 'NORMAL'} PRIORITY
+                    </span>
+                  </div>
+
+                  {/* Structured Policy Hint & Evidence */}
+                  {selectedChat.policyHint && (
+                    <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 12, background: 'rgba(217,119,6,0.09)', border: '1px solid rgba(217,119,6,0.28)', fontSize: '0.8rem', color: 'var(--text-heading)' }}>
+                      <strong style={{ color: '#D97706' }}>Policy Playbook:</strong> {selectedChat.policyHint}
+                    </div>
+                  )}
+
+                  {(() => {
+                    const detailObj =
+                      typeof selectedChat.collectedDetails === 'object' && selectedChat.collectedDetails !== null
+                        ? selectedChat.collectedDetails
+                        : null;
+                    const detailNote =
+                      typeof selectedChat.collectedDetails === 'string'
+                        ? selectedChat.collectedDetails
+                        : detailObj?.note || '';
+                    const detailUtr = selectedChat.utrRef || detailObj?.utrRef || '';
+                    if (!detailNote && !detailUtr && !selectedChat.evidencePhoto && !detailObj?.subscriptionPlan) {
+                      return null;
+                    }
+                    return (
+                      <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-body)' }}>
+                        {detailUtr && (
+                          <span style={{ background: 'var(--bg-card-warm)', padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border-light)' }}>
+                            UTR: <strong>{detailUtr}</strong>
+                          </span>
+                        )}
+                        {detailNote && (
+                          <span style={{ background: 'var(--bg-card-warm)', padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border-light)' }}>
+                            Note: {detailNote}
+                          </span>
+                        )}
+                        {detailObj?.subscriptionPlan && detailObj.subscriptionPlan !== 'None' && (
+                          <span style={{ background: 'var(--bg-card-warm)', padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border-light)' }}>
+                            Plan: {detailObj.subscriptionPlan} • Wallet ₹{detailObj.walletBalance ?? 0}
+                          </span>
+                        )}
+                        {selectedChat.evidencePhoto && (
+                          <img
+                            src={selectedChat.evidencePhoto}
+                            alt="Customer attachment"
+                            style={{ width: 52, height: 52, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border-light)' }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20, paddingRight: 10 }}>
-                  {selectedChat.messages.map((m, idx) => (
-                    <div key={idx} className="reveal-up" style={{
-                      animationDelay: `${idx * 0.1}s`,
-                      alignSelf: m.sender === 'user' ? 'flex-start' : m.sender === 'admin' ? 'flex-end' : 'flex-start',
-                      background: m.sender === 'user' ? 'var(--bg-card-warm)' : m.sender === 'admin' ? '#0D9488' : 'rgba(217,119,6,0.1)',
-                      padding: '12px 18px', borderRadius: 18, fontSize: '0.9rem', maxWidth: '80%',
-                      color: m.sender === 'admin' ? 'white' : 'var(--text-heading)',
-                      border: m.sender === 'user' ? '1px solid var(--border-light)' : 'none'
-                    }}>
-                      <div style={{ fontSize: '0.7rem', color: m.sender === 'admin' ? 'rgba(255,255,255,0.7)' : 'var(--text-light)', fontWeight: 600, marginBottom: 4 }}>{m.sender.toUpperCase()}</div>
+                {/* Transcript */}
+                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16, paddingRight: 6 }}>
+                  {(selectedChat.messages || []).map((m, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        alignSelf: m.sender === 'admin' ? 'flex-end' : 'flex-start',
+                        background:
+                          m.sender === 'user'
+                            ? 'var(--bg-card-warm)'
+                            : m.sender === 'admin'
+                            ? '#0D9488'
+                            : 'rgba(217,119,6,0.1)',
+                        padding: '11px 15px',
+                        borderRadius: 16,
+                        fontSize: '0.86rem',
+                        maxWidth: '82%',
+                        color: m.sender === 'admin' ? 'white' : 'var(--text-heading)',
+                        border: m.sender === 'user' ? '1px solid var(--border-light)' : 'none',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.68rem', color: m.sender === 'admin' ? 'rgba(255,255,255,0.75)' : 'var(--text-light)', fontWeight: 700, marginBottom: 4 }}>
+                        {m.sender.toUpperCase()} {m.timestamp ? `• ${m.timestamp}` : ''}
+                      </div>
+                      {m.photo && (
+                        <img
+                          src={m.photo}
+                          alt="Attachment"
+                          style={{ maxWidth: 180, maxHeight: 120, borderRadius: 8, marginBottom: 6, display: 'block', objectFit: 'cover' }}
+                        />
+                      )}
                       {m.text}
                     </div>
                   ))}
                 </div>
 
                 {selectedChat.status === 'Open' ? (
-                  <form onSubmit={handleResolveChat} style={{ display: 'flex', gap: 12 }}>
-                    <input type="text" placeholder="Type Official Reply..." value={adminReplyText} onChange={(e) => setAdminReplyText(e.target.value)} className="field-input" style={{ flex: 1, padding: '14px 20px' }} required />
-                    <button type="submit" className="btn-saffron card-lift" style={{ borderRadius: 16 }}><Send size={16} /> Resolve</button>
-                  </form>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {/* Quick Admin Macros */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {[
+                        'Coordinating with assigned rider right now.',
+                        'Verified UPI UTR & activated pass manually.',
+                        'Issued Zero-Hunger ₹100 wallet credit.',
+                      ].map((macro) => (
+                        <button
+                          key={macro}
+                          type="button"
+                          onClick={() => setAdminReplyText(macro)}
+                          style={{
+                            background: 'var(--bg-card-warm)',
+                            border: '1px solid var(--border-light)',
+                            borderRadius: 99,
+                            padding: '5px 11px',
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            color: 'var(--text-body)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {macro}
+                        </button>
+                      ))}
+                    </div>
+
+                    <form onSubmit={handleResolveChat} style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                      <input
+                        type="text"
+                        placeholder="Type Official Specialist Reply..."
+                        value={adminReplyText}
+                        onChange={(e) => setAdminReplyText(e.target.value)}
+                        className="field-input"
+                        style={{ flex: 1, minWidth: 200, padding: '12px 16px' }}
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSendAdminReply(false)}
+                        style={{
+                          background: 'var(--bg-card-warm)',
+                          border: '1px solid var(--border-light)',
+                          color: 'var(--text-heading)',
+                          borderRadius: 14,
+                          padding: '0 16px',
+                          minHeight: 44,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          fontSize: '0.84rem',
+                        }}
+                      >
+                        Send Reply
+                      </button>
+                      <button type="submit" className="btn-saffron card-lift" style={{ borderRadius: 14, minHeight: 44 }}>
+                        <Send size={15} /> Send & Resolve
+                      </button>
+                    </form>
+                  </div>
                 ) : (
                   <div className="reveal-scale" style={{ background: 'rgba(21,128,61,0.1)', color: '#15803D', padding: 14, borderRadius: 16, textAlign: 'center', fontSize: '0.9rem', fontWeight: 600 }}>
-                    <CheckCircle2 size={18} style={{ verticalAlign: 'middle', marginRight: 8 }} /> Issue resolved by Admin
+                    <CheckCircle2 size={18} style={{ verticalAlign: 'middle', marginRight: 8 }} /> Issue resolved by Specialist
                   </div>
                 )}
               </div>
             ) : (
               <div className="card reveal-scale" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-                Select a chat from the queue to view conversation history and reply.
+                Select a ticket from the Support Queue to inspect context and reply.
               </div>
             )}
           </div>

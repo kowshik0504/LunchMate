@@ -6,8 +6,13 @@ import {
   getAreasForDistrict,
   lookupTnSchoolCoordinates, 
   extractCoordinatesFromMapsUrl,
-  getAllSchoolsCount 
+  getAllSchoolsCount,
+  loadDistrictSchools,
+  loadAllDistrictSchools,
+  loadRegistryMeta,
+  isDistrictLoaded,
 } from '../data/tnSchoolsData';
+import { filterAndRankSchools, scoreSchoolMatch, normalizeSchoolText } from '../utils/schoolSearch';
 import { 
   Search, School, MapPin, CheckCircle2, Info, X, ExternalLink, 
   Compass, ChevronDown, ChevronUp, Sparkles, Building2, Check, ArrowRight
@@ -35,14 +40,77 @@ export const TNSchoolSelector = ({
   const [customBoard, setCustomBoard] = useState('Government School');
   const [customMapsLink, setCustomMapsLink] = useState(selectedSchoolMapsLink || '');
   const [detectedCoords, setDetectedCoords] = useState(null);
+  const [isLoadingDistrict, setIsLoadingDistrict] = useState(false);
+  const [isLoadingAll, setIsLoadingAll] = useState(false);
+  const [allDistrictsLoaded, setAllDistrictsLoaded] = useState(false);
+  const [crossSearchTick, setCrossSearchTick] = useState(0);
+  const [totalSchoolsCount, setTotalSchoolsCount] = useState(() => getAllSchoolsCount());
+  const [visibleLimit, setVisibleLimit] = useState(100);
 
   const containerRef = useRef(null);
   const inputRef = useRef(null);
+  const prevSelectedSchoolRef = useRef(selectedSchool);
+
+  // Load state-wide meta count once
+  useEffect(() => {
+    let active = true;
+    loadRegistryMeta().then((meta) => {
+      if (active && meta?.totalCount) {
+        setTotalSchoolsCount(meta.totalCount);
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  // Dynamically load complete UDISE + CBSE + ICSE + State Board directory for the selected district
+  useEffect(() => {
+    let active = true;
+    setVisibleLimit(100);
+    if (!isDistrictLoaded(district)) {
+      setIsLoadingDistrict(true);
+    }
+    loadDistrictSchools(district)
+      .then((fullList) => {
+        if (active && Array.isArray(fullList)) {
+          setSchools(fullList);
+          setTotalSchoolsCount(getAllSchoolsCount());
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingDistrict(false);
+      });
+    return () => { active = false; };
+  }, [district]);
+
+  // Reset pagination window whenever search or filters change
+  useEffect(() => {
+    setVisibleLimit(100);
+  }, [searchQuery, selectedArea, activeBoardFilter]);
+
+  // Preload all 38 districts when user types a cross-district query with few local matches
+  useEffect(() => {
+    if (!isDropdownOpen || allDistrictsLoaded || isLoadingAll) return;
+    const q = searchQuery.trim();
+    if (q.length < 3) return;
+    let active = true;
+    setIsLoadingAll(true);
+    loadAllDistrictSchools()
+      .then(() => {
+        if (active) {
+          setAllDistrictsLoaded(true);
+          setCrossSearchTick((t) => t + 1);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingAll(false);
+      });
+    return () => { active = false; };
+  }, [isDropdownOpen, searchQuery, allDistrictsLoaded, isLoadingAll]);
 
   // Available unique areas in currently selected district
   const availableAreas = useMemo(() => {
     return getAreasForDistrict(district);
-  }, [district]);
+  }, [district, schools.length]);
 
   // Sync when selectedDistrict prop changes from parent
   useEffect(() => {
@@ -64,9 +132,11 @@ export const TNSchoolSelector = ({
     }
   }, [selectedDistrict]);
 
-  // Keep search query and custom status in sync when selectedSchool prop updates
+  // Keep search query and custom status in sync ONLY when selectedSchool prop changes externally
   useEffect(() => {
-    // If the user has explicitly chosen custom school mode, never auto-close it when typing
+    const prevProp = prevSelectedSchoolRef.current;
+    prevSelectedSchoolRef.current = selectedSchool;
+
     if (isCustomSchool || isUserCustomChoice) {
       if (selectedSchool && selectedSchool !== '__CUSTOM__') {
         setCustomSchoolName(selectedSchool);
@@ -81,7 +151,8 @@ export const TNSchoolSelector = ({
         setIsCustomSchool(false);
         setSearchQuery(selectedSchool);
       }
-    } else {
+    } else if (prevProp) {
+      // Only clear typed searchQuery if an existing selection was cleared externally
       setIsCustomSchool(false);
       setSearchQuery('');
     }
@@ -107,20 +178,25 @@ export const TNSchoolSelector = ({
     }
   }, [selectedSchoolMapsLink]);
 
-  // Close dropdown when clicking outside
+  // Close dropdown when clicking outside; auto-select if typed text matches an exact school
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
         setIsDropdownOpen(false);
-        // If user left without selecting, restore selected school or best match
         if (selectedSchool && selectedSchool !== '__CUSTOM__') {
           setSearchQuery(selectedSchool);
+        } else if (!isCustomSchool && searchQuery.trim()) {
+          const normTyped = normalizeSchoolText(searchQuery);
+          const exactMatch = schools.find((s) => normalizeSchoolText(s.name) === normTyped);
+          if (exactMatch) {
+            selectSchoolItem(exactMatch);
+          }
         }
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [selectedSchool]);
+  }, [selectedSchool, isCustomSchool, searchQuery, schools]);
 
   const handleDistrictSelect = (e) => {
     const newDist = e.target.value;
@@ -200,53 +276,35 @@ export const TNSchoolSelector = ({
     }
   };
 
-  // Filtered schools for the current district based on active board filter, selected area and typed query
+  // Filtered & ranked schools using abbreviation/acronym normalization (PUPS, PUMS, GHSS, D.A.V., St. Bede's, etc.)
   const filteredSchools = useMemo(() => {
-    return schools.filter(s => {
-      // Area filter
-      if (selectedArea !== 'All Areas' && s.area !== selectedArea) {
-        return false;
-      }
-
-      // Board category filter
-      if (activeBoardFilter !== 'All') {
-        if (activeBoardFilter === 'Government' && s.board !== 'Government School') return false;
-        if (activeBoardFilter === 'Matriculation' && s.board !== 'Matriculation') return false;
-        if (activeBoardFilter === 'State Board' && s.board !== 'State Board') return false;
-        if (activeBoardFilter === 'CBSE' && !['CBSE', 'ICSE', 'IB / ICSE', 'IGCSE'].includes(s.board)) return false;
-        if (activeBoardFilter === 'Anglo-Indian' && s.board !== 'Anglo-Indian') return false;
-      }
-
-      // Search text query: searches by school name, area or board
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = s.name.toLowerCase().includes(q);
-        const matchesArea = s.area && s.area.toLowerCase().includes(q);
-        const matchesBoard = s.board && s.board.toLowerCase().includes(q);
-        if (!matchesName && !matchesArea && !matchesBoard) return false;
-      }
-
-      return true;
+    return filterAndRankSchools(schools, {
+      query: searchQuery,
+      area: selectedArea,
+      board: activeBoardFilter,
     });
   }, [schools, selectedArea, activeBoardFilter, searchQuery]);
 
-  // Search across other districts if query is at least 3 chars and not found in current district
+  // Search across all other 37 districts if query is at least 3 chars and few local matches exist
   const otherDistrictMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (q.length < 3 || filteredSchools.length > 4) return [];
+    const q = searchQuery.trim();
+    if (q.length < 3 || filteredSchools.length > 7) return [];
 
     const matches = [];
     for (const [distName, distSchools] of Object.entries(TN_SCHOOLS_BY_DISTRICT)) {
       if (distName === district) continue;
       for (const s of distSchools) {
-        if (s.name.toLowerCase().includes(q) || (s.area && s.area.toLowerCase().includes(q))) {
-          matches.push({ ...s, district: distName });
-          if (matches.length >= 4) return matches;
+        const score = scoreSchoolMatch(s, q);
+        if (score >= 0) {
+          matches.push({ ...s, district: distName, _score: score });
+          if (matches.length >= 24) break;
         }
       }
+      if (matches.length >= 24) break;
     }
-    return matches;
-  }, [searchQuery, district, filteredSchools.length]);
+    matches.sort((a, b) => a._score - b._score || a.name.localeCompare(b.name));
+    return matches.slice(0, 10);
+  }, [searchQuery, district, filteredSchools.length, crossSearchTick]);
 
   // Board counts for pills in the current district
   const counts = useMemo(() => {
@@ -301,13 +359,13 @@ export const TNSchoolSelector = ({
         }}>
           <Info size={15} style={{ flexShrink: 0, color: '#F97316' }} />
           <span>
-            <strong>Note:</strong> Select the <strong>District</strong>, then simply type or pick your school name. Contains all verified <strong>Government, Matriculation, State Board & CBSE</strong> campuses across Tamil Nadu.
+            <strong>Complete TN School Directory ({totalSchoolsCount.toLocaleString()}+ Verified):</strong> All <strong>{TN_DISTRICTS_2026.length} Tamil Nadu districts</strong> — UDISE+, Government, State Board, Matriculation, CBSE &amp; ICSE campuses.
           </span>
         </div>
       )}
 
       {/* District & School Searchable Combobox Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 195px), 1fr))', gap: 10 }}>
         
         {/* 1. District Selector */}
         <div>
@@ -373,7 +431,7 @@ export const TNSchoolSelector = ({
               borderRadius: 6,
               whiteSpace: 'nowrap'
             }}>
-              ⭐ {schools.length} Verified
+              {isLoadingDistrict ? '⏳ Loading...' : `⭐ ${schools.length.toLocaleString()} Verified`}
             </span>
           </div>
 
@@ -398,8 +456,13 @@ export const TNSchoolSelector = ({
               type="text"
               value={isCustomSchool ? (customSchoolName || '➕ Unlisted / Custom School') : searchQuery}
               onChange={(e) => {
+                const nextVal = e.target.value;
                 if (isCustomSchool) setIsCustomSchool(false);
-                setSearchQuery(e.target.value);
+                if (isUserCustomChoice) setIsUserCustomChoice(false);
+                setSearchQuery(nextVal);
+                if (selectedSchool && nextVal !== selectedSchool && onSchoolChange) {
+                  onSchoolChange('', null, '');
+                }
                 setIsDropdownOpen(true);
               }}
               onFocus={() => setIsDropdownOpen(true)}
@@ -497,7 +560,14 @@ export const TNSchoolSelector = ({
 
           {/* 🌟 CUSTOM IN-CARD FLOATING DROPDOWN MENU (No more clipping or overflowing!) */}
           {isDropdownOpen && !disabled && (
-            <div style={{
+            <div
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40 && filteredSchools.length > visibleLimit) {
+                  setVisibleLimit((prev) => prev + 150);
+                }
+              }}
+              style={{
               position: 'absolute',
               top: 'calc(100% + 5px)',
               left: 0,
@@ -624,15 +694,15 @@ export const TNSchoolSelector = ({
                 <span style={{ color: '#F97316' }}>{filteredSchools.length} available</span>
               </div>
 
-              {/* School Item List */}
+              {/* School Item List (Windowed slice for instant 60fps rendering with thousands of schools) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {filteredSchools.map((schoolItem) => {
+                {filteredSchools.slice(0, visibleLimit).map((schoolItem, idx) => {
                   const isSelected = selectedSchool === schoolItem.name && !isCustomSchool;
                   const badge = getBoardBadgeStyle(schoolItem.board);
 
                   return (
                     <div
-                      key={schoolItem.name}
+                      key={`${schoolItem.name}__${schoolItem.area || ''}__${idx}`}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         selectSchoolItem(schoolItem);
@@ -708,7 +778,44 @@ export const TNSchoolSelector = ({
                     </div>
                   );
                 })}
+
+                {filteredSchools.length > visibleLimit && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setVisibleLimit((prev) => prev + 150);
+                    }}
+                    style={{
+                      marginTop: 4,
+                      width: '100%',
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      background: darkMode ? 'rgba(249,115,22,0.12)' : '#FFEDD5',
+                      border: '1px solid rgba(249,115,22,0.35)',
+                      color: '#F97316',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Load 150 More Schools ({(filteredSchools.length - visibleLimit).toLocaleString()} remaining — scroll or type to filter)
+                  </button>
+                )}
               </div>
+
+              {/* Searching across all 38 districts indicator */}
+              {isLoadingAll && filteredSchools.length <= 7 && (
+                <div style={{
+                  padding: '6px 10px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: '#38BDF8',
+                  textAlign: 'center',
+                }}>
+                  ⏳ Searching across all 38 Tamil Nadu districts...
+                </div>
+              )}
 
               {/* No matches inside district */}
               {filteredSchools.length === 0 && (
@@ -724,7 +831,9 @@ export const TNSchoolSelector = ({
                   margin: '4px 0',
                 }}>
                   <span style={{ fontSize: '0.74rem', color: darkMode ? '#FEBA74' : '#C2410C', fontWeight: 700 }}>
-                    No registered school named "{searchQuery}" found in {district}.
+                    {isLoadingAll
+                      ? `Checking other districts for "${searchQuery}"...`
+                      : `No registered school named "${searchQuery}" found in ${district}.`}
                   </span>
                   <button
                     type="button"
@@ -755,18 +864,18 @@ export const TNSchoolSelector = ({
               {otherDistrictMatches.length > 0 && (
                 <div style={{
                   marginTop: 4,
-                  padding: '6px 8px',
+                  padding: '8px',
                   background: darkMode ? 'rgba(59, 130, 246, 0.08)' : '#EFF6FF',
                   border: '1px solid rgba(59, 130, 246, 0.25)',
                   borderRadius: 8,
                 }}>
-                  <div style={{ fontSize: '0.66rem', fontWeight: 800, color: '#38BDF8', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Compass size={12} /> Matching in Other Tamil Nadu Districts:
+                  <div style={{ fontSize: '0.68rem', fontWeight: 800, color: darkMode ? '#38BDF8' : '#1D4ED8', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Compass size={12} style={{ flexShrink: 0 }} /> Found in other Tamil Nadu districts (click to switch district):
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {otherDistrictMatches.map((otherItem) => (
                       <div
-                        key={otherItem.name}
+                        key={`${otherItem.district}__${otherItem.name}`}
                         onMouseDown={(e) => {
                           e.preventDefault();
                           selectOtherDistrictSchool(otherItem, otherItem.district);
@@ -775,7 +884,8 @@ export const TNSchoolSelector = ({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          padding: '4px 6px',
+                          gap: 8,
+                          padding: '6px 8px',
                           borderRadius: 6,
                           cursor: 'pointer',
                           background: darkMode ? 'rgba(255,255,255,0.03)' : '#FFF',
@@ -783,10 +893,26 @@ export const TNSchoolSelector = ({
                         onMouseEnter={(e) => e.currentTarget.style.background = darkMode ? 'rgba(59, 130, 246, 0.2)' : '#DBEAFE'}
                         onMouseLeave={(e) => e.currentTarget.style.background = darkMode ? 'rgba(255,255,255,0.03)' : '#FFF'}
                       >
-                        <span style={{ fontSize: '0.74rem', color: darkMode ? '#FFF' : '#0F172A', fontWeight: 600 }}>
-                          {otherItem.name}
-                        </span>
-                        <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#38BDF8', background: 'rgba(59, 130, 246, 0.15)', padding: '1px 5px', borderRadius: 4 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: '0.74rem', color: darkMode ? '#FFF' : '#0F172A', fontWeight: 600, lineHeight: 1.3, wordBreak: 'break-word' }}>
+                            {otherItem.name}
+                          </div>
+                          {otherItem.area && (
+                            <div style={{ fontSize: '0.64rem', color: darkMode ? '#94A3B8' : '#64748B', marginTop: 1 }}>
+                              {otherItem.area}, {otherItem.district}
+                            </div>
+                          )}
+                        </div>
+                        <span style={{
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                          fontSize: '0.64rem',
+                          fontWeight: 800,
+                          color: darkMode ? '#38BDF8' : '#1D4ED8',
+                          background: darkMode ? 'rgba(59, 130, 246, 0.16)' : '#DBEAFE',
+                          padding: '3px 7px',
+                          borderRadius: 5,
+                        }}>
                           Switch to {otherItem.district} →
                         </span>
                       </div>
@@ -827,6 +953,60 @@ export const TNSchoolSelector = ({
           )}
         </div>
       </div>
+
+      {/* Inline reminder if user typed text without selecting from list or adding custom school */}
+      {!selectedSchool && searchQuery.trim() && !isCustomSchool && !isDropdownOpen && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexWrap: 'wrap',
+          padding: '6px 10px',
+          borderRadius: 8,
+          background: darkMode ? 'rgba(245, 158, 11, 0.12)' : '#FFFBEB',
+          border: '1px solid rgba(245, 158, 11, 0.4)',
+          fontSize: '0.72rem',
+          color: darkMode ? '#FDE68A' : '#B45309',
+          fontWeight: 700,
+        }}>
+          <span>Tap a matching school from the dropdown or register this unlisted campus.</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setIsDropdownOpen(true)}
+              style={{
+                background: 'rgba(255,255,255,0.1)',
+                border: '1px solid rgba(255,255,255,0.2)',
+                color: darkMode ? '#FFF' : '#0F172A',
+                borderRadius: 6,
+                padding: '3px 8px',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Show Matches ({filteredSchools.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStartCustomSchool(searchQuery.trim())}
+              style={{
+                background: '#F97316',
+                border: 'none',
+                color: '#FFF',
+                borderRadius: 6,
+                padding: '3px 8px',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              ➕ Use Custom Name
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Selected School Status Pill */}
       {selectedSchool && selectedSchool.trim() && !isCustomSchool && selectedSchoolObj && (
@@ -932,7 +1112,7 @@ export const TNSchoolSelector = ({
           </div>
 
           {/* School Name & Board */}
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
+          <div className="lm-grid-2-weighted-school">
             <div>
               <label style={{ display: 'block', fontSize: '0.68rem', color: darkMode ? '#CBD5E1' : '#475569', fontWeight: 700, marginBottom: 4 }}>
                 Exact School Campus Name in {district} *

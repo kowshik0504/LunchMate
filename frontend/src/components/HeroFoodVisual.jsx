@@ -76,8 +76,8 @@ export const HeroFoodVisual = () => {
 
       {/* ── Floating stat badges ──────────────────────── */}
       {/* ETA badge */}
-      <div className="animate-float" style={{
-        position: 'absolute', top: 18, left: -22, zIndex: 10,
+      <div className="animate-float lm-hero-float-left" style={{
+        position: 'absolute', top: 18, zIndex: 10,
         background: 'white', borderRadius: 16, padding: '11px 16px',
         boxShadow: '0 8px 28px rgba(26,18,11,0.14)',
         border: '1px solid rgba(26,18,11,0.07)',
@@ -87,8 +87,8 @@ export const HeroFoodVisual = () => {
       </div>
 
       {/* Driver % badge */}
-      <div className="animate-float-2" style={{
-        position: 'absolute', bottom: 80, right: -22, zIndex: 10,
+      <div className="animate-float-2 lm-hero-float-right" style={{
+        position: 'absolute', bottom: 80, zIndex: 10,
         background: 'white', borderRadius: 16, padding: '11px 16px',
         boxShadow: '0 8px 28px rgba(26,18,11,0.14)',
         border: '1px solid rgba(249,115,22,0.15)',

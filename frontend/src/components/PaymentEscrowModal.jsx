@@ -3,6 +3,7 @@ import {
   ShieldCheck, CheckCircle2, Lock, ArrowRight, X, Clock, 
   MapPin, RefreshCw, Smartphone, QrCode, Copy, Check, ExternalLink
 } from 'lucide-react';
+import { resolveApiBaseUrl } from '../services/otpService';
 
 export const PaymentEscrowModal = ({ 
   isOpen, 
@@ -87,7 +88,7 @@ export const PaymentEscrowModal = ({
 
     try {
       // 1. Call YouPI Pay-In Charge Creation (0% Platform Fee Gateway)
-      const apiBase = (import.meta.env.VITE_API_URL || 'https://lunchmate-1hq9.onrender.com').replace(/\/$/, '');
+      const apiBase = resolveApiBaseUrl();
       const res = await fetch(`${apiBase}/api/payments/youpi/create-charge`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -169,7 +170,7 @@ export const PaymentEscrowModal = ({
         style={{
           width: 'min(94vw, 500px)',
           margin: 'auto',
-          maxHeight: 'min(92vh, 840px)',
+          maxHeight: 'min(92dvh, 840px)',
           overflowY: 'auto',
           background: darkMode 
             ? 'linear-gradient(150deg, #1C130D 0%, #111520 100%)' 
@@ -626,7 +627,7 @@ export const PaymentEscrowModal = ({
                   Select Installed UPI App
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="lm-grid-2-compact">
                   {UPI_APPS.map((app) => (
                     <div
                       key={app.id}

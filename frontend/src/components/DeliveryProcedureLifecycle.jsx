@@ -268,7 +268,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
         </div>
 
         {/* Stepper Progress Badges */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>
+        <div className="lm-stepper-6">
           {STEPS.map((step, idx) => {
             const isDone = idx < activeStepIdx;
             const isCurrent = idx === activeStepIdx;
@@ -336,7 +336,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
               Dispatch Ping Sent to Nearby Driver
             </h3>
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', maxWidth: 480, lineHeight: 1.55 }}>
-              Notifying assigned partner <strong>Ramesh Kumar</strong> in Anna Nagar East zone. Awaiting acceptance to navigate to your pickup address.
+              Notifying nearby verified partners for <strong>{order.schoolName || parentProfile?.schoolName || 'your school'}</strong>. Awaiting acceptance to navigate to your pickup address.
             </p>
           </div>
 
@@ -348,11 +348,11 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
           }}>
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 800 }}>PICKUP ADDRESS</div>
-              <div style={{ fontWeight: 800, color: 'var(--text-heading)' }}>{order.pickupAddress || parentProfile?.deliveryAddress || 'Anna Nagar East'}</div>
+              <div style={{ fontWeight: 800, color: 'var(--text-heading)' }}>{order.pickupAddress || parentProfile?.deliveryAddress || 'Registered Home Pickup'}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 800 }}>DESTINATION</div>
-              <div style={{ fontWeight: 800, color: '#EA580C' }}>{order.schoolName || parentProfile?.schoolName || 'DAV HSS'}</div>
+              <div style={{ fontWeight: 800, color: '#EA580C' }}>{order.schoolName || parentProfile?.schoolName || 'School Gate'}</div>
             </div>
           </div>
 
@@ -360,7 +360,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
             type="button"
             onClick={() => {
               updateOrderStatus(order.id, 'Driver Assigned');
-              showToast('Ramesh Kumar accepted the order!', 'success');
+              showToast(`${order.driverName || 'Partner rider'} accepted the order!`, 'success');
             }}
             className="btn-saffron card-lift"
             style={{ padding: '10px 22px', borderRadius: 12, fontWeight: 800, fontSize: '0.84rem' }}
@@ -425,7 +425,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
                 Heading to your home • 3 mins away (1.1 km)
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Currently on 3rd Main Road, Anna Nagar East. Moving at 22 km/h.
+                En route to {order.pickupAddress || parentProfile?.deliveryAddress || 'pickup address'}. Moving at 22 km/h.
               </div>
             </div>
 
@@ -514,7 +514,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
                   )}
                 </div>
                 <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  Ramesh Kumar is waiting outside your gate in Anna Nagar East.
+                  {order.driverName || 'Assigned rider'} is waiting outside {order.pickupAddress || parentProfile?.deliveryAddress || 'your pickup gate'}.
                 </div>
               </div>
             </div>
@@ -767,7 +767,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
               ))}
             </div>
             <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Provided by Gate Security / Staff upon collecting the tiffin for Akash S. (Class 9-B).
+              Provided by Gate Security / Staff upon collecting the tiffin for {order.studentName || parentProfile?.studentName || 'Student'}{(order.classDept || parentProfile?.studentClass) ? ` (${order.classDept || parentProfile?.studentClass})` : ''}.
             </p>
           </div>
 
@@ -843,7 +843,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
               Tiffin Safely Handed Over at School Gate!
             </h3>
             <p style={{ margin: 0, fontSize: '0.88rem', color: darkMode ? '#E2E8F0' : '#475569', maxWidth: 480, lineHeight: 1.55 }}>
-              Hot lunchbox safely received by <strong>DAV Gate 2 Reception Office</strong>. Meal fee (₹{parentProfile?.dailyRate || 50}) settled instantly from wallet escrow. Ready for 12:30 PM lunch bell!
+              Hot lunchbox safely received at <strong>{order.schoolName || parentProfile?.schoolName || 'School Gate'} Reception Office</strong>. Meal fee (₹{parentProfile?.dailyRate || order.price || 50}) settled instantly from wallet escrow. Ready for {order.lunchTime || parentProfile?.lunchTime || '12:30 PM'} lunch bell!
             </p>
           </div>
 

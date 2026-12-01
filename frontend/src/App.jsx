@@ -30,7 +30,7 @@ class ErrorBoundary extends React.Component {
     if (this.state.hasError) {
       return (
         <div style={{
-          minHeight: '100vh', display: 'flex', flexDirection: 'column',
+          minHeight: '100dvh', display: 'flex', flexDirection: 'column',
           alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center',
           background: '#0F172A', color: '#FFFFFF'
         }}>
@@ -63,7 +63,7 @@ class ErrorBoundary extends React.Component {
 const StandaloneMapWrapper = ({ orderId }) => {
   const { orders } = useAppState();
   const order = orders.find(o => o.id === orderId);
-  if (!order) return <div style={{ padding: 40, color: 'white', background: '#000', height: '100vh' }}>Order closed or not found. You can close this tab.</div>;
+  if (!order) return <div style={{ padding: 40, color: 'white', background: '#000', height: '100dvh' }}>Order closed or not found. You can close this tab.</div>;
   return <DriverActiveRide order={order} onBack={() => window.close()} />;
 };
 
@@ -81,6 +81,10 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [activeRole, showLogin]);
+
   const handleSplashFinish = () => {
     setShowSplash(false);
   };
@@ -93,7 +97,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div style={{ minHeight: '100vh', background: 'var(--bg-base)' }}>
+      <div style={{ minHeight: '100dvh', background: 'var(--bg-base)' }}>
         {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
 
         {!showSplash && showLogin && (
@@ -103,22 +107,27 @@ export default function App() {
         {!showSplash && !showLogin && (
           <>
             {toastNotification && (
-              <div style={{
-                position: 'fixed', bottom: 28, right: 28, zIndex: 99999,
+              <div className="lm-toast-banner" style={{
+                position: 'fixed',
+                bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
+                right: 'max(16px, env(safe-area-inset-right, 16px))',
+                left: 'auto',
+                maxWidth: 'min(calc(100vw - 32px), 420px)',
+                zIndex: 99999,
                 background: toastNotification.type === 'error' ? '#EF4444' : toastNotification.type === 'info' ? '#3B82F6' : '#15803D',
-                color: '#FFF', padding: '16px 24px', borderRadius: 16,
-                boxShadow: '0 16px 40px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: 12,
-                fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: '0.95rem',
+                color: '#FFF', padding: '14px 18px', borderRadius: 16,
+                boxShadow: '0 16px 40px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: 10,
+                fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: '0.92rem',
                 animation: 'slideUp 0.4s var(--ease-spring)'
               }}>
-                {toastNotification.type === 'error' ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
-                {toastNotification.message}
+                {toastNotification.type === 'error' ? <AlertCircle size={20} style={{ flexShrink: 0 }} /> : <CheckCircle2 size={20} style={{ flexShrink: 0 }} />}
+                <span>{toastNotification.message}</span>
               </div>
             )}
 
             <Navbar onOpenAIChat={() => setIsAIChatOpen(true)} />
 
-            <div style={{ paddingTop: isDashboard ? 80 : 0 }}>
+            <div className={isDashboard ? 'lm-dashboard-offset' : 'lm-landing-offset'}>
               {activeRole === 'landing' && <LandingPage />}
               {activeRole === 'parent' && <ParentDashboard />}
               {activeRole === 'driver' && <DriverDashboard />}

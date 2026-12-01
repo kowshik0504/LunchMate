@@ -207,7 +207,7 @@ export const HolidayPauseModal = ({
                 </div>
 
                 {/* Dual Calendar Inputs */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
+                <div className="lm-grid-2-compact" style={{ marginTop: 4 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
                       Start Date

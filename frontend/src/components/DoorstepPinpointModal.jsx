@@ -311,7 +311,7 @@ export const DoorstepPinpointModal = ({
       backdropFilter: 'blur(16px)',
       WebkitBackdropFilter: 'blur(16px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '20px 14px',
+      padding: '20px 14px calc(20px + env(safe-area-inset-bottom, 0px))',
       overflowY: 'auto'
     }}>
       <div style={{
@@ -322,7 +322,7 @@ export const DoorstepPinpointModal = ({
         boxShadow: darkMode ? '0 24px 64px rgba(0,0,0,0.85)' : '0 24px 56px rgba(249,115,22,0.18)',
         overflow: 'hidden',
         display: 'flex', flexDirection: 'column',
-        maxHeight: '92vh'
+        maxHeight: '92dvh'
       }}>
         {/* Top Header */}
         <div style={{

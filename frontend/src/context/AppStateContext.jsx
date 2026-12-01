@@ -27,15 +27,19 @@ export const AppStateProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : initialDrivers;
   });
   
+  const LEGACY_MOCK_ORDER_IDS = new Set(['LUNCH-9901', 'LUNCH-9820', 'LUNCH-9744']);
+
   const [orders, setOrders] = useState(() => {
     try {
       const saved = localStorage.getItem('lm-orders');
       if (saved) {
         const parsed = JSON.parse(saved);
-        return parsed.map(o => ({
-          ...o,
-          distanceKm: (typeof o.distanceKm === 'number' && o.distanceKm > 3.5) ? 3.2 : (Number(o.distanceKm) || 3.2)
-        }));
+        return parsed
+          .filter(o => !LEGACY_MOCK_ORDER_IDS.has(o.id))
+          .map(o => ({
+            ...o,
+            distanceKm: (typeof o.distanceKm === 'number' && o.distanceKm > 3.5) ? 3.2 : (Number(o.distanceKm) || 3.2)
+          }));
       }
       return initialOrders;
     } catch (e) {
@@ -46,60 +50,63 @@ export const AppStateProvider = ({ children }) => {
   const [activeDriverId, setActiveDriverId] = useState('DRV-101');
   const [toastNotification, setToastNotification] = useState(null);
 
-  // Dynamic Parent Profile (parent name, student, school, lunch time, subscription, distance, wallet, GPS & address)
+  // Dynamic Parent Profile (populated solely from user registration/actions — zero mock defaults)
   const [parentProfile, setParentProfile] = useState(() => {
     const defaultAddressDetails = {
       doorStreet: '',
       areaVillage: '',
-      city: 'Chengalpattu',
-      pincode: '603202',
-      coordinates: { lat: 12.8594, lng: 80.0617 },
-      accuracy: 10,
-      detectedLocality: 'Guduvancherry, Chengalpattu',
+      city: '',
+      pincode: '',
+      coordinates: null,
+      accuracy: null,
+      detectedLocality: '',
+      schoolDistrict: '',
     };
 
     const defaultProfile = {
-      parentName: 'Parent',
+      parentName: '',
+      parentPhone: '',
       studentName: '',
       studentDob: '',
       studentClass: '',
       schoolName: '',
-      lunchTime: '12:30 PM',
-      subscriptionPlan: null, // Fresh default: Unsubscribed until pass is chosen
+      schoolDistrict: '',
+      schoolCoordinates: null,
+      schoolMapsLink: '',
+      lunchTime: '',
+      subscriptionPlan: null,
       isSubscriptionPaid: false,
       subscriptionStatus: 'inactive',
       showOnboardingTour: true,
       deliveryAddress: '',
       addressDetails: defaultAddressDetails,
-      homeCoordinates: { lat: 12.8594, lng: 80.0617 },
-      distanceKm: 2.9,
+      homeCoordinates: null,
+      distanceKm: 0,
       walletBalance: 0,
       passRemainingDays: 0,
-      rollNo: 1,
-      receptionGate: 'Gate 2 Staff / Security Office',
+      rollNo: null,
+      receptionGate: '',
     };
 
     try {
       const saved = localStorage.getItem('lm-parent-profile');
       if (saved) {
         const parsed = JSON.parse(saved);
-        const schoolName = parsed.schoolName || defaultProfile.schoolName;
-        const schoolDistrict = parsed.schoolDistrict || parsed.addressDetails?.schoolDistrict || 
-          (schoolName.toLowerCase().includes('chengalpattu') ? 'Chengalpattu' : 'Chennai');
-        
-        let homeCoords = parsed.homeCoordinates || parsed.addressDetails?.coordinates || defaultAddressDetails.coordinates;
-        let addressDetails = parsed.addressDetails || defaultAddressDetails;
-        let deliveryAddress = parsed.deliveryAddress || defaultProfile.deliveryAddress;
-        let distanceKm = Number(parsed.distanceKm) || 3.5;
+        const schoolName = parsed.schoolName || '';
+        const schoolDistrict = parsed.schoolDistrict || parsed.addressDetails?.schoolDistrict || '';
+        const homeCoords = parsed.homeCoordinates || parsed.addressDetails?.coordinates || null;
+        const addressDetails = parsed.addressDetails || defaultAddressDetails;
+        const deliveryAddress = parsed.deliveryAddress || '';
+        const distanceKm = Number(parsed.distanceKm) || 0;
 
-        // Accurate road distance preservation
         if (parsed.parentName === 'Meenakshi Sundaram') {
-          parsed.parentName = 'Parent';
+          parsed.parentName = '';
         }
 
         return {
           ...defaultProfile,
           ...parsed,
+          schoolName,
           schoolDistrict,
           addressDetails,
           homeCoordinates: homeCoords,
@@ -208,7 +215,7 @@ export const AppStateProvider = ({ children }) => {
     const finalDist = rawDist > 3.5 ? 3.2 : Math.max(1.0, rawDist);
     const newOrder = {
       id: "LUNCH-" + Math.floor(1000 + Math.random() * 9000),
-      parentId: "PAR-123",
+      parentId: orderData.parentId || parentProfile?.parentPhone || 'PARENT_USER',
       driverId: null,
       status: "Notified to Driver",
       pickupOtp: Math.floor(1000 + Math.random() * 9000).toString(),
@@ -278,37 +285,80 @@ export const AppStateProvider = ({ children }) => {
     showToast("Driver ID " + driverId + " successfully verified!", "success");
   };
 
-  const [escalatedChats, setEscalatedChats] = useState([]);
+  const [escalatedChats, setEscalatedChats] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lm-escalated-chats');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('lm-escalated-chats', JSON.stringify(escalatedChats));
+    } catch (e) {}
+  }, [escalatedChats]);
+
   const escalateChatToAdmin = (chatData) => {
-    setEscalatedChats(prev => [...prev, chatData]);
+    const ticket = {
+      id: chatData.id || `TKT-${Math.floor(1000 + Math.random() * 9000)}`,
+      status: 'Open',
+      createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      userName: chatData.userName || chatData.name || 'User',
+      userRole: chatData.userRole || chatData.role || 'Parent',
+      userPhone: chatData.userPhone || chatData.phone || 'Not Provided',
+      priority: chatData.priority || 'NORMAL',
+      category: chatData.category || 'Support Inquiry',
+      subIssue: chatData.subIssue || '',
+      orderId: chatData.orderId || null,
+      schoolName: chatData.schoolName || null,
+      policyHint: chatData.policyHint || '',
+      collectedDetails: chatData.collectedDetails || {},
+      evidencePhoto: chatData.evidencePhoto || null,
+      reason: chatData.reason || 'Live support escalation',
+      messages: Array.isArray(chatData.messages) ? chatData.messages : [],
+    };
+    setEscalatedChats(prev => [ticket, ...prev.filter(c => c.id !== ticket.id)]);
+    return ticket;
   };
-  const resolveEscalatedChat = (chatId) => {
-    setEscalatedChats(prev => prev.filter(c => c.id !== chatId));
+
+  const appendEscalatedMessage = (chatId, messageObj) => {
+    if (!chatId || !messageObj) return;
+    setEscalatedChats(prev => prev.map(c => {
+      if (c.id !== chatId) return c;
+      return {
+        ...c,
+        messages: [...(c.messages || []), { ...messageObj, timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }],
+      };
+    }));
+  };
+
+  const resolveEscalatedChat = (chatId, adminReply = '', keepOpen = false) => {
+    setEscalatedChats(prev => prev.map(c => {
+      if (c.id !== chatId) return c;
+      const updatedMsgs = adminReply
+        ? [...(c.messages || []), { sender: 'admin', text: adminReply, timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }]
+        : (c.messages || []);
+      return {
+        ...c,
+        status: keepOpen ? 'Open' : 'Resolved',
+        resolvedAt: keepOpen ? null : new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        messages: updatedMsgs,
+      };
+    }));
+    showToast(keepOpen ? 'Reply sent to user in live chat.' : `Ticket ${chatId} resolved and closed.`, 'success');
   };
 
   // Custom School Admin Verification & Registry Management
   const [pendingSchools, setPendingSchools] = useState(() => {
     try {
       const saved = localStorage.getItem('lm-pending-schools');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
-    return [
-      {
-        id: 'sch-sub-1',
-        name: 'Neelan Matriculation Higher Secondary School',
-        district: 'Chengalpattu',
-        board: 'Matriculation',
-        area: 'Guduvanchery',
-        lat: 12.8594,
-        lng: 80.0617,
-        mapsLink: 'https://www.google.com/maps/search/?api=1&query=Neelan+Matriculation+Higher+Secondary+School+Guduvanchery+Chengalpattu',
-        submittedBy: 'Parent (Akash S.)',
-        studentName: 'Akash S.',
-        studentClass: 'Class 9-B',
-        submittedAt: 'Today, 11:30 AM',
-        status: 'pending'
+      if (saved) {
+        return JSON.parse(saved).filter(s => s.id !== 'sch-sub-1');
       }
-    ];
+    } catch (e) {}
+    return [];
   });
 
   const [approvedSchools, setApprovedSchools] = useState(() => {
@@ -324,15 +374,15 @@ export const AppStateProvider = ({ children }) => {
     const newSubmission = {
       id: 'sch-sub-' + Date.now(),
       name: schoolData.name.trim(),
-      district: schoolData.district || 'Chengalpattu',
+      district: schoolData.district || '',
       board: schoolData.board || 'Matriculation',
-      area: schoolData.area || schoolData.district || 'Local Area',
-      lat: Number(schoolData.lat) || 12.8594,
-      lng: Number(schoolData.lng) || 80.0617,
+      area: schoolData.area || schoolData.district || '',
+      lat: Number(schoolData.lat) || null,
+      lng: Number(schoolData.lng) || null,
       mapsLink: schoolData.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(schoolData.name + ' ' + (schoolData.district || ''))}`,
       submittedBy: schoolData.parentName || parentProfile?.parentName || 'Parent',
-      studentName: schoolData.studentName || parentProfile?.studentName || 'Student',
-      studentClass: schoolData.studentClass || parentProfile?.studentClass || 'Class 6-A',
+      studentName: schoolData.studentName || parentProfile?.studentName || '',
+      studentClass: schoolData.studentClass || parentProfile?.studentClass || '',
       submittedAt: 'Just now',
       status: 'pending'
     };
@@ -404,6 +454,7 @@ export const AppStateProvider = ({ children }) => {
       verifyDriverStatus,
       escalatedChats,
       escalateChatToAdmin,
+      appendEscalatedMessage,
       resolveEscalatedChat,
       pendingSchools,
       approvedSchools,
