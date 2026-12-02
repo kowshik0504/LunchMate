@@ -4,6 +4,7 @@ import {
   Sparkles, ExternalLink, Navigation, Eye,
   ShieldCheck, HelpCircle, ChevronRight
 } from 'lucide-react';
+import { CircularProgressRing } from './ui/Loaders';
 
 export const OnboardingTourModal = ({ 
   isOpen, 
@@ -215,7 +216,8 @@ export const OnboardingTourModal = ({
               }}>
                 {step.badge}
               </span>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                <CircularProgressRing percent={progressPercent} size={22} strokeWidth={2.5} color="#EA580C" />
                 {progressPercent}% Done
               </span>
             </div>

@@ -1,0 +1,517 @@
+import React from 'react';
+import { Calendar, MapPin, CheckCircle2, Clock, Wallet, Edit3, Zap, Sliders } from 'lucide-react';
+
+/**
+ * Subscription Manager tab: holiday toggle, route/distance fee breakdown card,
+ * dynamic pass cards, single-meal emergency shortcut, and demo simulation sandbox.
+ */
+export const ParentSubscriptionTab = ({
+  darkMode,
+  parentProfile,
+  holidayPauseConfig,
+  handleToggleHolidayPause,
+  autoDistance,
+  hasActiveSubscription,
+  isRenewalWindow,
+  remainingDays,
+  setActiveTab,
+  visiblePlans,
+  calculatePlanBreakdown,
+  showToast,
+  setPaymentPlanModal,
+  emergencyTotalPrice,
+  showSimSandbox,
+  setShowSimSandbox,
+  handleSimulateDelivery,
+  handleSimulateAutoPause,
+  handleSimulateRenewalWindow,
+  handleResetToFresh,
+}) => (
+  <div id="subscription-plans-section">
+    <div className="reveal-left" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 30 }}>
+      <div>
+        <h3 style={{ fontSize: '1.6rem', fontFamily: 'var(--font-display)', color: 'var(--text-heading)' }}>
+          Subscription Manager
+        </h3>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
+          Manage daily lunch delivery plans.
+        </p>
+      </div>
+
+      <div style={{
+        background: holidayPauseConfig.enabled
+          ? (darkMode ? 'rgba(234,88,12,0.18)' : '#FFF7ED')
+          : (darkMode ? 'rgba(255,255,255,0.04)' : '#FFFFFF'),
+        border: holidayPauseConfig.enabled ? '1.5px solid #EA580C' : (darkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid var(--border-light)'),
+        borderRadius: 20,
+        padding: '10px 18px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 14,
+        boxShadow: holidayPauseConfig.enabled ? '0 6px 20px rgba(234,88,12,0.2)' : 'var(--shadow-sm)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            background: holidayPauseConfig.enabled ? 'rgba(234,88,12,0.15)' : (darkMode ? 'rgba(255,255,255,0.06)' : '#F1F5F9'),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: holidayPauseConfig.enabled ? '#EA580C' : 'var(--text-muted)',
+          }}>
+            <Calendar size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.86rem', fontWeight: 800, color: holidayPauseConfig.enabled ? '#EA580C' : 'var(--text-heading)' }}>
+              {holidayPauseConfig.enabled ? holidayPauseConfig.holidayName : 'Holiday Auto-Pause'}
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+              {holidayPauseConfig.enabled
+                ? `${holidayPauseConfig.days} Days Paused • Resumes ${holidayPauseConfig.resumes}`
+                : 'Pause deliveries for tomorrow, weekend, or custom dates'}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleHolidayPause}
+          className="card-lift"
+          style={{
+            width: 52,
+            height: 28,
+            borderRadius: 99,
+            background: holidayPauseConfig.enabled ? '#EA580C' : (darkMode ? 'rgba(255,255,255,0.2)' : '#CBD5E1'),
+            border: 'none',
+            cursor: 'pointer',
+            position: 'relative',
+            padding: 2,
+            transition: 'all 0.25s ease',
+          }}
+          title={holidayPauseConfig.enabled ? 'Click to resume deliveries' : 'Click to pause for holidays'}
+        >
+          <div style={{
+            width: 24,
+            height: 24,
+            borderRadius: '50%',
+            background: '#FFFFFF',
+            transform: holidayPauseConfig.enabled ? 'translateX(24px)' : 'translateX(0)',
+            transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
+          }} />
+        </button>
+      </div>
+    </div>
+
+    <div style={{
+      background: darkMode
+        ? 'linear-gradient(135deg, rgba(249,115,22,0.14) 0%, rgba(12,15,26,0.92) 100%)'
+        : 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)',
+      border: darkMode ? '1.5px solid rgba(249,115,22,0.35)' : '1.5px solid rgba(249,115,22,0.3)',
+      borderRadius: 24,
+      padding: 'clamp(14px, 3vw, 24px)',
+      marginBottom: 28,
+      boxShadow: darkMode ? '0 12px 36px rgba(0,0,0,0.4)' : '0 10px 30px rgba(249,115,22,0.08)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, marginBottom: 18 }}>
+        <div style={{ minWidth: 'min(100%, 280px)', flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <MapPin size={18} color="#F97316" />
+            <span style={{ fontSize: '0.74rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#F97316' }}>
+              Exact Route &amp; Automated Distance Calculation
+            </span>
+            <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.12)', padding: '2px 8px', borderRadius: 6 }}>
+              ✓ Auto-Maintained by System
+            </span>
+          </div>
+          <div style={{ fontSize: '1.1rem', fontWeight: 900, color: darkMode ? '#FFF' : '#1A120B' }}>
+            {parentProfile?.deliveryAddress || 'Home Address Not Set'} ➔ <span style={{ color: '#F97316' }}>{parentProfile?.schoolName || 'School Not Set'}</span>
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Live Corridor Distance: <strong style={{ color: '#F97316' }}>{autoDistance} km</strong> • {autoDistance <= 3.0 ? '0–3.0 km included in all pass base rates' : `+ ${(autoDistance - 3.0).toFixed(1)} km extra distance at ₹8/km (+₹${Math.round((autoDistance - 3.0) * 8)}/day)`}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{
+            background: hasActiveSubscription
+              ? (isRenewalWindow ? (darkMode ? 'rgba(249,115,22,0.2)' : '#FFF7ED') : (darkMode ? 'rgba(16,185,129,0.15)' : '#ECFDF5'))
+              : (darkMode ? 'rgba(255,255,255,0.06)' : '#F1F5F9'),
+            border: `1.5px solid ${hasActiveSubscription ? (isRenewalWindow ? 'rgba(249,115,22,0.45)' : 'rgba(16,185,129,0.3)') : 'rgba(255,255,255,0.1)'}`,
+            color: hasActiveSubscription ? (isRenewalWindow ? '#EA580C' : '#059669') : 'var(--text-muted)',
+            fontSize: '0.8rem',
+            fontWeight: 800,
+            padding: '7px 16px',
+            borderRadius: 99,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}>
+            {hasActiveSubscription ? <CheckCircle2 size={15} color="#10B981" /> : <Clock size={15} />}
+            {hasActiveSubscription ? `✓ Paid & Active (${remainingDays} School Days Left)` : 'Pass Inactive (Choose Plan Below)'}
+          </div>
+
+          <div style={{
+            background: darkMode ? 'rgba(59,130,246,0.15)' : '#EFF6FF',
+            border: '1.5px solid rgba(59,130,246,0.35)',
+            color: '#2563EB',
+            fontSize: '0.8rem',
+            fontWeight: 900,
+            padding: '7px 16px',
+            borderRadius: 99,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            boxShadow: '0 2px 10px rgba(59,130,246,0.15)',
+          }}>
+            <Wallet size={15} /> Wallet Rollover: ₹{parentProfile?.walletBalance || 0}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('parent-details')}
+            className="card-lift"
+            style={{
+              background: darkMode ? 'rgba(255,255,255,0.06)' : '#FFFFFF',
+              border: darkMode ? '1px solid rgba(255,255,255,0.15)' : '1px solid #CBD5E1',
+              color: 'var(--text-heading)',
+              padding: '7px 14px',
+              borderRadius: 12,
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <Edit3 size={13} /> Update Address
+          </button>
+        </div>
+      </div>
+
+      <div style={{
+        background: darkMode ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.85)',
+        border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
+        borderRadius: 16,
+        padding: '16px 20px',
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gap: 14,
+      }}>
+        <div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase' }}>
+            1. Exact Route Distance
+          </div>
+          <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#F97316', marginTop: 2 }}>{autoDistance} km</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            Measured via GPS road coordinates from doorstep to gate.
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase' }}>
+            2. Included Base Distance
+          </div>
+          <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#10B981', marginTop: 2 }}>0 – 3.0 km</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            Included in all pass base rates with zero extra charge.
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase' }}>
+            3. Extra Distance Surcharge
+          </div>
+          <div style={{ fontSize: '1.25rem', fontWeight: 900, color: autoDistance > 3.0 ? '#F97316' : '#10B981', marginTop: 2 }}>
+            {autoDistance > 3.0 ? `+₹${Math.round((autoDistance - 3.0) * 8)} / day` : '₹0 / day (Base Rate)'}
+          </div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            {autoDistance > 3.0
+              ? `+ ${(autoDistance - 3.0).toFixed(1)} km extra distance beyond 3 km @ ₹8/km.`
+              : 'Home is within the 3 km school base corridor.'}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {isRenewalWindow && (
+      <div style={{
+        background: darkMode ? 'rgba(249,115,22,0.12)' : 'linear-gradient(135deg, #FFF7ED 0%, #FEF3C7 100%)',
+        border: '1.5px solid rgba(249,115,22,0.4)',
+        borderRadius: 20,
+        padding: '16px 22px',
+        marginBottom: 24,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 14,
+        boxShadow: '0 8px 24px rgba(249,115,22,0.1)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 44, height: 44, borderRadius: 14, background: '#F97316', color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(249,115,22,0.35)' }}>
+            <Clock size={22} />
+          </div>
+          <div>
+            <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#EA580C' }}>
+              🔔 Pass Expiring Soon ({remainingDays} Days Left) — Renewal Window Active!
+            </h4>
+            <p style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: darkMode ? '#E2E8F0' : '#475569' }}>
+              You can now renew your current pass or switch to any other plan below. Your unused wallet balance (₹{parentProfile?.walletBalance || 0}) will automatically deduct on checkout.
+            </p>
+          </div>
+        </div>
+        <div style={{ background: 'rgba(16,185,129,0.15)', color: '#059669', padding: '6px 14px', borderRadius: 99, fontSize: '0.78rem', fontWeight: 800, border: '1px solid rgba(16,185,129,0.3)' }}>
+          ✓ Renewal Window Open
+        </div>
+      </div>
+    )}
+
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 'clamp(14px, 2.5vw, 24px)' }}>
+      {visiblePlans.map((plan, i) => {
+        const breakdown = calculatePlanBreakdown(plan, autoDistance);
+        const isActive = parentProfile?.subscriptionPlan === plan.name;
+
+        return (
+          <div
+            key={plan.id}
+            className={`card reveal-scale reveal-delay-${i + 1} card-lift`}
+            style={{
+              padding: 28,
+              borderRadius: 24,
+              border: isActive ? '2px solid #F97316' : (darkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid var(--border-light)'),
+              boxShadow: isActive ? '0 16px 40px rgba(249,115,22,0.2)' : 'var(--shadow-sm)',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              position: 'relative',
+              background: isActive
+                ? (darkMode ? 'linear-gradient(145deg, rgba(249,115,22,0.1) 0%, rgba(26,18,11,0.5) 100%)' : 'linear-gradient(145deg, #FFF7ED 0%, #FFFFFF 100%)')
+                : undefined,
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{
+                    background: plan.popular ? 'linear-gradient(135deg, #F97316, #EA580C)' : (darkMode ? 'rgba(255,255,255,0.08)' : '#F1F5F9'),
+                    color: plan.popular ? '#FFF' : (darkMode ? '#F0EBE3' : '#475569'),
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    padding: '4px 10px',
+                    borderRadius: 99,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                  }}>
+                    {plan.badge}
+                  </span>
+
+                  {isActive && remainingDays > 0 && (
+                    <span style={{
+                      background: 'linear-gradient(135deg, #10B981, #059669)',
+                      color: '#FFFFFF',
+                      fontSize: '0.72rem',
+                      fontWeight: 900,
+                      padding: '3px 10px',
+                      borderRadius: 99,
+                      letterSpacing: '0.04em',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      boxShadow: '0 2px 8px rgba(16,185,129,0.35)',
+                    }}>
+                      <CheckCircle2 size={12} strokeWidth={3} /> Paid &amp; Active
+                    </span>
+                  )}
+                </div>
+
+                <span style={{ fontSize: '0.74rem', color: '#10B981', fontWeight: 700 }}>{plan.discount}</span>
+              </div>
+
+              <h4 style={{ color: 'var(--text-heading)', fontSize: '1.2rem', fontFamily: 'var(--font-display)', fontWeight: 800, margin: '0 0 10px 0' }}>
+                {plan.name}
+              </h4>
+
+              <div style={{ margin: '12px 0 16px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                  <span style={{ fontSize: '2.1rem', fontFamily: 'var(--font-display)', fontWeight: 900, color: '#F97316' }}>
+                    ₹{breakdown.effectiveDailyRate}
+                  </span>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>/day</span>
+                </div>
+
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  Base ₹{plan.basePricePerDay} + {breakdown.extraKm > 0 ? `₹${breakdown.distanceSurcharge} distance (${breakdown.extraKm}km extra)` : '0–3 km base'}
+                  <span style={{ display: 'block', color: darkMode ? 'rgba(255,255,255,0.85)' : '#0F172A', fontWeight: 700, marginTop: 2 }}>
+                    Total: ₹{breakdown.grossTotal} for {plan.days} School Days
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '16px 0', borderTop: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)', paddingTop: 14 }}>
+                {plan.features.map((feat, idx) => (
+                  <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    <CheckCircle2 size={15} color="#10B981" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{feat}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{
+                background: darkMode ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+                border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
+                borderRadius: 12,
+                padding: '10px 12px',
+                marginBottom: 18,
+                fontSize: '0.74rem',
+                color: darkMode ? 'rgba(255,255,255,0.7)' : '#64748B',
+              }}>
+                <strong style={{ color: darkMode ? '#FFF' : '#1E293B', display: 'block', marginBottom: 2 }}>
+                  ⚡ Backup Contingency SLA:
+                </strong>
+                {plan.backupProtocol}
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                if (isActive && !isRenewalWindow) {
+                  setActiveTab('orders');
+                  showToast(`Active delivery running for ${parentProfile?.studentName || 'your child'}! Today's tiffin pickup is ready.`, 'success');
+                } else {
+                  setPaymentPlanModal({ plan, breakdown });
+                }
+              }}
+              className={isActive ? 'btn-emerald' : 'btn-saffron card-lift'}
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                padding: '13px',
+                borderRadius: 14,
+                fontWeight: 800,
+                fontSize: '0.9rem',
+                background: isActive && !isRenewalWindow ? 'linear-gradient(135deg, #10B981 0%, #059669 100%)' : undefined,
+                boxShadow: isActive ? '0 6px 20px rgba(16,185,129,0.3)' : '0 6px 20px rgba(249,115,22,0.25)',
+              }}
+            >
+              {isActive ? (
+                isRenewalWindow
+                  ? `🔄 Renew Pass (₹${breakdown.finalPayable}) →`
+                  : `✓ Paid & Active (${remainingDays}d Left) • Start Delivery →`
+              ) : (
+                `💳 Select & Proceed to Payment (₹${breakdown.finalPayable}) →`
+              )}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+
+    <div style={{
+      marginTop: 26,
+      background: darkMode
+        ? 'linear-gradient(135deg, rgba(234,88,12,0.12) 0%, rgba(26,18,11,0.7) 100%)'
+        : 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)',
+      border: '1.5px solid rgba(234,88,12,0.35)',
+      borderRadius: 22,
+      padding: '22px 26px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 16,
+    }}>
+      <div style={{ minWidth: 'min(100%, 260px)', flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <span style={{ fontSize: '1.3rem' }}>⚡</span>
+          <span style={{ fontSize: '0.74rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#EA580C' }}>
+            Need Lunch Delivered Today Only?
+          </span>
+          <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#EA580C', background: 'rgba(234,88,12,0.15)', padding: '2px 8px', borderRadius: 6 }}>
+            FLEXIBLE PICKUP
+          </span>
+        </div>
+        <div style={{ fontSize: '1.1rem', fontWeight: 900, color: darkMode ? '#FFF' : '#1A120B' }}>
+          Emergency Single Meal Pass (1-Day Solo Dispatch)
+        </div>
+        <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          Parents stuck in meetings or forgot lunch at home? Single-order priority dispatch from Home or any custom pickup address across Chennai.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setActiveTab('emergency')}
+        className="btn-saffron card-lift"
+        style={{ padding: '13px 24px', borderRadius: 14, fontWeight: 900, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 8 }}
+      >
+        <Zap size={16} />
+        <span>Order Emergency Meal (₹{emergencyTotalPrice}) →</span>
+      </button>
+    </div>
+
+    <div style={{
+      marginTop: 24,
+      background: darkMode ? 'rgba(0,0,0,0.3)' : '#F8FAFC',
+      border: darkMode ? '1px dashed rgba(249,115,22,0.35)' : '1.5px dashed rgba(249,115,22,0.4)',
+      borderRadius: 18,
+      padding: '14px 18px',
+    }}>
+      <div
+        onClick={() => setShowSimSandbox((prev) => !prev)}
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Sliders size={16} color="#F97316" />
+          <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#F97316', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            🛠️ Demo &amp; Testing Sandbox (Auto-Pause, Distance &amp; Days Simulation)
+          </span>
+        </div>
+        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+          {showSimSandbox ? '▲ Collapse Tools' : '▼ Click to Expand Simulation Tools'}
+        </span>
+      </div>
+
+      {showSimSandbox && (
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 14, borderTop: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 800 }}>Simulate Pass Days:</span>
+            <button
+              type="button"
+              onClick={handleSimulateDelivery}
+              style={{ background: '#059669', color: '#FFF', border: 'none', padding: '6px 12px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer' }}
+              title="Simulate 1 meal delivered successfully"
+            >
+              🍱 1 Day Delivered (-1d)
+            </button>
+            <button
+              type="button"
+              onClick={handleSimulateAutoPause}
+              style={{ background: '#EA580C', color: '#FFF', border: 'none', padding: '6px 12px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer' }}
+              title="Simulate child sick or school holiday: Meal is paused and that day's fee rolls over into your wallet!"
+            >
+              ⏸️ Auto-Pause Child Absent (+₹{parentProfile?.dailyRate || 50} to Wallet)
+            </button>
+            <button
+              type="button"
+              onClick={handleSimulateRenewalWindow}
+              style={{ background: darkMode ? 'rgba(255,255,255,0.1)' : '#E2E8F0', color: 'var(--text-heading)', border: 'none', padding: '6px 12px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer' }}
+              title="Set 5 days remaining to test renewal window"
+            >
+              🔄 5 Days Left (Renewal)
+            </button>
+            <button
+              type="button"
+              onClick={handleResetToFresh}
+              style={{ background: '#DC2626', color: '#FFF', border: 'none', padding: '6px 12px', borderRadius: 8, fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer' }}
+              title="Reset to a fresh unsubscribed parent to test first-time onboarding tour & payment"
+            >
+              ⚡ Reset to Fresh Parent (0 Days)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
+);

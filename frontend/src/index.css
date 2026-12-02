@@ -1277,3 +1277,287 @@ html, body {
     height: 28px !important;
   }
 }
+
+/* ─── AUTH / LOGIN SHARED FORM CONTROLS ───────────────────────── */
+.lm-auth-label-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 3px 10px;
+  margin-bottom: 7px;
+}
+
+.lm-auth-label-text {
+  color: #F0EBE3;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-family: var(--font-ui);
+}
+
+.lm-auth-input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  padding: 14px 16px 14px 46px;
+  color: #FFFFFF;
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: var(--font-ui);
+  outline: none;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.lm-auth-input:focus {
+  border-color: var(--lm-role-color, #F97316);
+  box-shadow: 0 0 0 3px var(--lm-role-bg, rgba(249, 115, 22, 0.15));
+}
+
+.lm-auth-field-label {
+  display: block;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 5px;
+}
+
+.lm-auth-compact-input {
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  padding: 0 10px;
+  color: #FFFFFF;
+  font-size: 0.86rem;
+  font-weight: 700;
+  outline: none;
+}
+
+.lm-auth-compact-input:focus {
+  border-color: #F97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.15);
+}
+
+.lm-auth-select {
+  width: 100%;
+  background: #1A120B;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 0.9rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.lm-auth-icon-slot {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgba(255, 255, 255, 0.5);
+  z-index: 1;
+}
+
+.lm-auth-eye-btn {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 4px;
+  z-index: 1;
+}
+
+/* ─── UNIVERSAL RESPONSIVE LOADER SYSTEM ──────────────────── */
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.45; transform: scale(0.96); }
+}
+
+@keyframes lm-indeterminate-slide {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+@keyframes lm-dot-bounce {
+  0%, 80%, 100% { transform: translateY(0) scale(0.85); opacity: 0.45; }
+  40%           { transform: translateY(-4px) scale(1.1); opacity: 1; }
+}
+
+.spin,
+.animate-spin {
+  animation: spin 0.85s linear infinite;
+}
+
+/* 1. Circular Single & Dual-Ring Spinners */
+.lm-spinner {
+  display: inline-block;
+  width: var(--lm-size, 16px);
+  height: var(--lm-size, 16px);
+  border: var(--lm-stroke, 2px) solid var(--lm-track, rgba(255, 255, 255, 0.28));
+  border-top-color: var(--lm-color, #FFFFFF);
+  border-radius: 50%;
+  animation: spin 0.72s linear infinite;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.lm-spinner-dual {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lm-size, 36px);
+  height: var(--lm-size, 36px);
+  flex-shrink: 0;
+}
+
+.lm-spinner-dual::before,
+.lm-spinner-dual::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: var(--lm-stroke, 3px) solid transparent;
+  box-sizing: border-box;
+}
+
+.lm-spinner-dual::before {
+  border-top-color: var(--lm-color, #F97316);
+  border-right-color: var(--lm-color, #F97316);
+  animation: spin 0.85s linear infinite;
+}
+
+.lm-spinner-dual::after {
+  inset: 5px;
+  border-bottom-color: var(--lm-accent, #10B981);
+  border-left-color: var(--lm-accent, #10B981);
+  animation: spin 1.15s linear infinite reverse;
+}
+
+/* 2. Linear Indeterminate Sliding Bar */
+.lm-linear-bar {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, 0.16);
+  overflow: hidden;
+}
+
+.lm-linear-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 35%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #F97316, #FB923C, transparent);
+  animation: lm-indeterminate-slide 1.2s ease-in-out infinite;
+}
+
+/* 3. Shimmer & Pulse Skeleton Placeholders */
+.lm-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--lm-skel-base, rgba(148, 163, 184, 0.16)) 25%,
+    var(--lm-skel-highlight, rgba(249, 115, 22, 0.18)) 50%,
+    var(--lm-skel-base, rgba(148, 163, 184, 0.16)) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.lm-skeleton-dark {
+  --lm-skel-base: rgba(255, 255, 255, 0.07);
+  --lm-skel-highlight: rgba(249, 115, 22, 0.22);
+}
+
+.lm-skeleton-light {
+  --lm-skel-base: rgba(15, 23, 42, 0.08);
+  --lm-skel-highlight: rgba(249, 115, 22, 0.14);
+}
+
+/* 4. 3-Dot Typing / Bouncing Wave Loader */
+.lm-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.lm-typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: lm-dot-bounce 1.2s infinite ease-in-out;
+}
+
+.lm-typing-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.lm-typing-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+/* 5. Blocking Backdrop-Blur Modal Overlay */
+.lm-blocking-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border-radius: inherit;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: clamp(14px, 4vw, 24px);
+  text-align: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+@media (max-width: 480px) {
+  .lm-spinner-dual {
+    width: clamp(28px, 9vw, 36px);
+    height: clamp(28px, 9vw, 36px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lm-spinner,
+  .lm-spinner-dual::before,
+  .lm-spinner-dual::after,
+  .lm-linear-bar::after,
+  .lm-skeleton,
+  .lm-typing-dots span,
+  .spin,
+  .animate-spin {
+    animation-duration: 2.5s;
+  }
+}

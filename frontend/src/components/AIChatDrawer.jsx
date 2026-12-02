@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { chatWithGroqAI } from '../services/groqService';
+import { TypingDotsLoader } from './ui/Loaders';
 import {
   QUICK_INTENT_KEYWORDS,
   URGENCY_KEYWORDS,
@@ -892,16 +893,19 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
               color: 'var(--text-muted)',
               fontSize: '0.82rem',
               fontStyle: 'italic',
-              padding: '6px 12px',
+              padding: '8px 12px',
               background: 'var(--bg-card)',
               borderRadius: 12,
               border: '1px solid var(--border-light)',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 8,
+              maxWidth: '100%',
             }}
           >
-            <Sparkles size={14} color="#D97706" /> Care AI is checking details...
+            <Sparkles size={14} color="#D97706" />
+            <TypingDotsLoader color="#D97706" />
+            <span>Care AI is checking details...</span>
           </div>
         )}
 

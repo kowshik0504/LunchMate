@@ -7,6 +7,7 @@ import {
   verifyMobileOtp,
   verifyPhoneEmailJsonUrl,
 } from '../services/otpService';
+import { CircularSpinner } from './ui/Loaders';
 
 /**
  * Interactive Indian mobile OTP verifier for Sign-Up.
@@ -278,7 +279,9 @@ export const PhoneOtpVerifier = ({
           }}
         >
           {sending ? (
-            <>Sending OTP...</>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <CircularSpinner size={13} color="#FFFFFF" /> Sending OTP...
+            </span>
           ) : cooldown > 0 ? (
             <>
               <RefreshCw size={13} /> Resend in {cooldown}s
@@ -414,7 +417,13 @@ export const PhoneOtpVerifier = ({
               cursor: otpDigits.join('').length === 6 && !verifying ? 'pointer' : 'not-allowed',
             }}
           >
-            {verifying ? 'Verifying OTP...' : 'Confirm OTP Code'}
+            {verifying ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                <CircularSpinner size={14} color="#FFFFFF" /> Verifying OTP...
+              </span>
+            ) : (
+              'Confirm OTP Code'
+            )}
           </button>
         </div>
       )}

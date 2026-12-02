@@ -13,6 +13,7 @@ import {
   isDistrictLoaded,
 } from '../data/tnSchoolsData';
 import { filterAndRankSchools, scoreSchoolMatch, normalizeSchoolText } from '../utils/schoolSearch';
+import { CircularSpinner, LinearIndeterminateBar, SkeletonCardList } from './ui/Loaders';
 import { 
   Search, School, MapPin, CheckCircle2, Info, X, ExternalLink, 
   Compass, ChevronDown, ChevronUp, Sparkles, Building2, Check, ArrowRight
@@ -431,7 +432,14 @@ export const TNSchoolSelector = ({
               borderRadius: 6,
               whiteSpace: 'nowrap'
             }}>
-              {isLoadingDistrict ? '⏳ Loading...' : `⭐ ${schools.length.toLocaleString()} Verified`}
+              {isLoadingDistrict ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <CircularSpinner size={10} stroke={1.8} color="#F97316" trackColor="rgba(249,115,22,0.2)" />
+                  Loading...
+                </span>
+              ) : (
+                `⭐ ${schools.length.toLocaleString()} Verified`
+              )}
             </span>
           </div>
 
@@ -695,6 +703,12 @@ export const TNSchoolSelector = ({
               </div>
 
               {/* School Item List (Windowed slice for instant 60fps rendering with thousands of schools) */}
+              {isLoadingDistrict ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '6px 2px' }}>
+                  <LinearIndeterminateBar />
+                  <SkeletonCardList rows={4} darkMode={darkMode} />
+                </div>
+              ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {filteredSchools.slice(0, visibleLimit).map((schoolItem, idx) => {
                   const isSelected = selectedSchool === schoolItem.name && !isCustomSchool;
@@ -803,22 +817,21 @@ export const TNSchoolSelector = ({
                   </button>
                 )}
               </div>
+              )}
 
               {/* Searching across all 38 districts indicator */}
               {isLoadingAll && filteredSchools.length <= 7 && (
-                <div style={{
-                  padding: '6px 10px',
-                  fontSize: '0.7rem',
-                  fontWeight: 700,
-                  color: '#38BDF8',
-                  textAlign: 'center',
-                }}>
-                  ⏳ Searching across all 38 Tamil Nadu districts...
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 4px' }}>
+                  <LinearIndeterminateBar />
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#38BDF8', textAlign: 'center' }}>
+                    Searching across all 38 Tamil Nadu districts...
+                  </div>
+                  <SkeletonCardList rows={2} darkMode={darkMode} />
                 </div>
               )}
 
               {/* No matches inside district */}
-              {filteredSchools.length === 0 && (
+              {!isLoadingDistrict && filteredSchools.length === 0 && (
                 <div style={{
                   padding: '12px 10px',
                   textAlign: 'center',

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { LiveMapTracker } from './LiveMapTracker';
+import { LinearIndeterminateBar } from './ui/Loaders';
 
 // ── Web Audio API 30-Second Authentic Bell Chime ─────────────────────────────
 const playBellChime = () => {
@@ -338,6 +339,7 @@ export const DeliveryProcedureLifecycle = ({ order, school, onComplete, darkMode
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', maxWidth: 480, lineHeight: 1.55 }}>
               Notifying nearby verified partners for <strong>{order.schoolName || parentProfile?.schoolName || 'your school'}</strong>. Awaiting acceptance to navigate to your pickup address.
             </p>
+            <LinearIndeterminateBar style={{ maxWidth: 260, margin: '10px auto 0' }} />
           </div>
 
           <div style={{

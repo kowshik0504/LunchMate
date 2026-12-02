@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   ShieldCheck, CheckCircle2, Lock, ArrowRight, X, Clock, 
-  MapPin, RefreshCw, Smartphone, QrCode, Copy, Check, ExternalLink
+  MapPin, Smartphone, QrCode, Copy, Check, ExternalLink
 } from 'lucide-react';
 import { resolveApiBaseUrl } from '../services/otpService';
+import { BlockingLoaderOverlay, CircularSpinner } from './ui/Loaders';
 
 export const PaymentEscrowModal = ({ 
   isOpen, 
@@ -186,6 +187,13 @@ export const PaymentEscrowModal = ({
           boxSizing: 'border-box'
         }}
       >
+        <BlockingLoaderOverlay
+          isVisible={isProcessing}
+          darkMode={darkMode}
+          title="Reconciling with YouPI Escrow Node..."
+          subtitle="Securing your pass payment and issuing instant verified activation"
+        />
+
         {/* Sticky Modal Header */}
         <div style={{
           display: 'flex',
@@ -777,7 +785,7 @@ export const PaymentEscrowModal = ({
             >
               {isProcessing ? (
                 <>
-                  <RefreshCw size={18} className="animate-spin" />
+                  <CircularSpinner size={17} color="#FFFFFF" />
                   <span>Reconciling with YouPI Escrow Node...</span>
                 </>
               ) : (
