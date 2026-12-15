@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Zap, ShieldCheck, Lock, MapPin, RefreshCw, Crosshair, Wallet } from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
 
 const LockedFieldBox = ({ darkMode, label, badge, value, rightTag, rightTagColor = 'var(--text-muted)', valueColor }) => (
   <div>
@@ -56,7 +57,20 @@ export const ParentEmergencyTab = ({
   emergencyTotalPrice,
   emergencyRiderPayout,
   emergencyPlatformPayout,
-}) => (
+}) => {
+  const { acceptTerms } = useAppState() || {};
+  const [emergencyTermsAccepted, setEmergencyTermsAccepted] = useState(false);
+
+  const onFormSubmit = (e) => {
+    if (!emergencyTermsAccepted) {
+      e.preventDefault();
+      return;
+    }
+    if (typeof acceptTerms === 'function') acceptTerms('emergency');
+    handleEmergencySubmit(e);
+  };
+
+  return (
   <div className="card reveal-scale" style={{
     padding: '36px 40px',
     maxWidth: 720,
@@ -130,7 +144,7 @@ export const ParentEmergencyTab = ({
       </div>
     </div>
 
-    <form onSubmit={handleEmergencySubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <form onSubmit={onFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{
         background: darkMode ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
         border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
@@ -562,13 +576,40 @@ export const ParentEmergencyTab = ({
         </div>
       </div>
 
+      <label style={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 10,
+        padding: '12px 14px',
+        borderRadius: 14,
+        background: darkMode ? 'rgba(249,115,22,0.08)' : '#FFF7ED',
+        border: `1.5px solid ${emergencyTermsAccepted ? 'rgba(16,185,129,0.45)' : 'rgba(249,115,22,0.35)'}`,
+        cursor: 'pointer',
+        fontSize: '0.78rem',
+        lineHeight: 1.45,
+        color: darkMode ? '#E2E8F0' : '#334155',
+      }}>
+        <input
+          type="checkbox"
+          checked={emergencyTermsAccepted}
+          onChange={(e) => setEmergencyTermsAccepted(e.target.checked)}
+          required
+          style={{ marginTop: 2, accentColor: '#F97316', cursor: 'pointer' }}
+        />
+        <span>
+          I accept the <strong>LunchMate Emergency Dispatch Terms &amp; Conditions</strong>: 1-way tiffin delivery to locked school gate, Double OTP verification at pickup &amp; gate, and Gate-OTP-verified 85%/15% escrow payout split.
+        </span>
+      </label>
+
       <button
         type="submit"
+        disabled={!emergencyTermsAccepted}
         className="btn-saffron card-lift"
-        style={{ marginTop: 6, justifyContent: 'center', padding: '17px', fontSize: '1.05rem', fontWeight: 900, borderRadius: 16, boxShadow: '0 12px 32px rgba(249,115,22,0.35)' }}
+        style={{ marginTop: 6, justifyContent: 'center', padding: '17px', fontSize: '1.05rem', fontWeight: 900, borderRadius: 16, boxShadow: '0 12px 32px rgba(249,115,22,0.35)', opacity: emergencyTermsAccepted ? 1 : 0.6, cursor: emergencyTermsAccepted ? 'pointer' : 'not-allowed' }}
       >
         ⚡ Pay ₹{emergencyTotalPrice} Securely (LunchMate Escrow)
       </button>
     </form>
   </div>
-);
+  );
+};

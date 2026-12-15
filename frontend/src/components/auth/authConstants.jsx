@@ -45,7 +45,6 @@ export const ROLES = [
     bg: 'rgba(13,148,136,0.12)',
     border: 'rgba(13,148,136,0.4)',
     gradient: 'linear-gradient(135deg, #0D9488 0%, #0F766E 100%)',
-    credentials: { phone: '9123456780', password: 'driver123' },
   },
   {
     id: 'admin',
@@ -58,7 +57,6 @@ export const ROLES = [
     bg: 'rgba(217,119,6,0.12)',
     border: 'rgba(217,119,6,0.4)',
     gradient: 'linear-gradient(135deg, #D97706 0%, #B45309 100%)',
-    credentials: { phone: '9000000001', password: 'admin123' },
   },
 ];
 

@@ -27,6 +27,31 @@ export async function reverseGeocodePosition(lat, lng, defaultCity = 'Chennai') 
 }
 
 /**
+ * Forward-geocodes a user address or place query via OpenStreetMap Nominatim.
+ * Returns normalized lat/lng coordinates or null when unreachable/unmatched.
+ */
+export async function geocodeSearchQuery(query, { regionHint = 'Tamil Nadu, India' } = {}) {
+  const clean = String(query || '').trim();
+  if (!clean) return null;
+  const fullQuery = clean.toLowerCase().includes('india') ? clean : `${clean}, ${regionHint}`;
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(fullQuery)}`,
+      { headers: { 'Accept-Language': 'en' }, signal: AbortSignal.timeout(5000) }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const lat = Number(rows[0].lat);
+    const lng = Number(rows[0].lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    return { lat, lng, displayName: rows[0].display_name || clean };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Acquires current device geolocation with optional network fallback retry and reverse geocoding.
  */
 export function detectDevicePositionWithAddress({

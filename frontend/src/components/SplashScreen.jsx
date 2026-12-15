@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import scooterImg from '../assets/scooter_rider.jpg';
+import { useAppState } from '../context/AppStateContext';
 
 /*
   Animation timeline (ms):
@@ -31,6 +32,7 @@ const AnimLetter = ({ char, delay, color }) => {
 };
 
 export const SplashScreen = ({ onFinish }) => {
+  const { darkMode } = useAppState();
   const [phase, setPhase] = useState('enter');   // enter | rest | exit
   const [showText, setShowText] = useState(false);
   const [showTagline, setShowTagline] = useState(false);
@@ -41,25 +43,59 @@ export const SplashScreen = ({ onFinish }) => {
   const isRiding = isEnter || isExit;
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase('rest'),     880);
-    const t2 = setTimeout(() => setShowText(true),    980);
-    const t3 = setTimeout(() => setShowTagline(true), 1580);
-    const t4 = setTimeout(() => setPhase('exit'),     2600);
-    const t5 = setTimeout(() => setFadingOut(true),   3100);
-    const t6 = setTimeout(() => onFinish(),            3600);
-    return () => [t1,t2,t3,t4,t5,t6].forEach(clearTimeout);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      setShowText(true);
+      setShowTagline(true);
+      const quickTimer = setTimeout(() => onFinish(), 150);
+      return () => clearTimeout(quickTimer);
+    }
+
+    const t1 = setTimeout(() => setPhase('rest'),     600);
+    const t2 = setTimeout(() => setShowText(true),    680);
+    const t3 = setTimeout(() => setShowTagline(true), 1100);
+    const t4 = setTimeout(() => setPhase('exit'),     1850);
+    const t5 = setTimeout(() => setFadingOut(true),   2150);
+    const t6 = setTimeout(() => onFinish(),           2450);
+    return () => [t1, t2, t3, t4, t5, t6].forEach(clearTimeout);
   }, [onFinish]);
 
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 99999,
-      background: '#FAF7F2',
+      background: darkMode ? '#0F0A06' : '#FAF7F2',
       display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center',
       overflow: 'hidden',
       opacity: fadingOut ? 0 : 1,
-      transition: fadingOut ? 'opacity 0.5s ease' : 'none',
+      transition: fadingOut ? 'opacity 0.35s ease' : 'none',
     }}>
+      <button
+        type="button"
+        onClick={onFinish}
+        aria-label="Skip intro animation"
+        style={{
+          position: 'absolute',
+          top: 'max(18px, env(safe-area-inset-top, 18px))',
+          right: 'max(18px, env(safe-area-inset-right, 18px))',
+          zIndex: 10,
+          background: darkMode ? 'rgba(255,255,255,0.1)' : 'rgba(26,18,11,0.06)',
+          border: darkMode ? '1px solid rgba(255,255,255,0.18)' : '1px solid rgba(26,18,11,0.12)',
+          color: darkMode ? '#F0EBE3' : '#1A120B',
+          borderRadius: 9999,
+          padding: '6px 14px',
+          fontSize: '0.78rem',
+          fontWeight: 700,
+          cursor: 'pointer',
+          fontFamily: 'var(--font-ui)',
+        }}
+      >
+        Skip →
+      </button>
 
       {/* Subtle warm glow in centre */}
       <div style={{
@@ -180,7 +216,7 @@ export const SplashScreen = ({ onFinish }) => {
         {'Lunch'.split('').map((ch, i) => (
           <AnimLetter key={i} char={ch}
             delay={showText ? i * 65 : 99999}
-            color="#1A120B"
+            color={darkMode ? '#F0EBE3' : '#1A120B'}
           />
         ))}
         {'Mate'.split('').map((ch, i) => (

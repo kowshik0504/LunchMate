@@ -1,38 +1,57 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const crypto = require('crypto');
+const { prisma } = require('./prisma');
+
+const ROLE_PREFIXES = {
+  PARENT: 'PA',
+  DRIVER: 'DR',
+  ADMIN: 'AD',
+};
 
 /**
- * Generates a custom ID like PA001 or DR011.
- * @param {'PARENT' | 'DRIVER' | 'ADMIN'} role 
- * @returns {Promise<string>} 
+ * Generates a collision-resistant custom ID (e.g. PA001 or PA1000) for a valid role.
+ * Supports arbitrary Prisma client/transaction handle and handles >999 IDs cleanly.
+ * @param {'PARENT' | 'DRIVER' | 'ADMIN'} role
+ * @param {object} [db=prisma]
+ * @returns {Promise<string>}
  */
-async function generateCustomId(role) {
-  let prefix = '';
-  if (role === 'PARENT') prefix = 'PA';
-  if (role === 'DRIVER') prefix = 'DR';
-  if (role === 'ADMIN') prefix = 'AD';
-
-  // Find the user with the highest ID for this role
-  // Since IDs are string, we need to sort them carefully, 
-  // but for simplicity in this MVP, Prisma orderBy works well enough if length is consistent (e.g. 001-999).
-  const lastUser = await prisma.user.findFirst({
-    where: { role },
-    orderBy: { id: 'desc' }
-  });
-
-  if (!lastUser) {
-    return `${prefix}001`;
+async function generateCustomId(role, db = prisma) {
+  const normalizedRole = String(role || '').toUpperCase().trim();
+  const prefix = ROLE_PREFIXES[normalizedRole];
+  if (!prefix) {
+    throw new Error(`Invalid role "${role}" for custom ID generation.`);
   }
 
-  // Extract the numeric part (e.g., "011" from "DR011")
-  const lastNumberStr = lastUser.id.replace(prefix, '');
-  const lastNumber = parseInt(lastNumberStr, 10);
+  let users = [];
+  if (typeof db.user?.findMany === 'function') {
+    users = await db.user.findMany({
+      where: { role: normalizedRole },
+      select: { id: true },
+    });
+  } else if (typeof db.user?.findFirst === 'function') {
+    const lastUser = await db.user.findFirst({
+      where: { role: normalizedRole },
+      orderBy: { id: 'desc' },
+    });
+    if (lastUser) users = [lastUser];
+  }
 
-  // Increment and pad with zeros
-  const nextNumber = lastNumber + 1;
-  const nextNumberStr = nextNumber.toString().padStart(3, '0');
+  let maxNum = 0;
+  for (const u of users) {
+    if (!u?.id || !u.id.startsWith(prefix)) continue;
+    const suffix = u.id.slice(prefix.length);
+    if (/^\d+$/.test(suffix)) {
+      const parsed = parseInt(suffix, 10);
+      if (parsed > maxNum) maxNum = parsed;
+    }
+  }
 
+  if (maxNum === 0 && users.length > 0) {
+    return `${prefix}${crypto.randomInt(100, 999)}`;
+  }
+
+  const nextNumber = maxNum + 1;
+  const nextNumberStr = nextNumber < 1000 ? nextNumber.toString().padStart(3, '0') : nextNumber.toString();
   return `${prefix}${nextNumberStr}`;
 }
 
-module.exports = { generateCustomId };
+module.exports = { generateCustomId, ROLE_PREFIXES };

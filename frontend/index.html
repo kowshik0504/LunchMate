@@ -9,16 +9,34 @@
     <meta name="theme-color" content="#FAF6F0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0F0A06" media="(prefers-color-scheme: dark)" />
     <meta name="format-detection" content="telephone=no" />
+    <meta name="robots" content="index, follow" />
     <title>LunchMate — Delivering Home, Not Just Food</title>
-    <meta name="description" content="Fresh home-cooked food prepared by parents delivered straight to schools, colleges, and workplaces." />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="description" content="Fresh home-cooked lunchboxes delivered safely from parents' doorsteps to schools across Tamil Nadu with verified riders, live GPS, and dual OTP handover." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LunchMate" />
+    <meta property="og:title" content="LunchMate — Home-to-School Tiffin Logistics" />
+    <meta property="og:description" content="Verified neighbourhood riders, dual 4-digit Pickup & School Gate OTPs, real-time GPS tracking, and smart holiday wallet protection." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="LunchMate — Delivering Home, Not Just Food" />
+    <meta name="twitter:description" content="Safe, warm home-cooked school lunch delivery across Tamil Nadu with live GPS & Dual-OTP escrow." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,400;1,700&display=swap" rel="stylesheet" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Service",
+        "name": "LunchMate",
+        "description": "Scheduled doorstep-to-school home-cooked lunchbox delivery across Tamil Nadu with dual OTP verification and live corridor tracking.",
+        "areaServed": "Tamil Nadu, India",
+        "serviceType": "Home-to-School Tiffin Delivery"
+      }
+    </script>
     <script>
       (function() {
         try {
-          var saved = localStorage.getItem('lunchmate-darkmode');
-          var isDark = saved !== null ? JSON.parse(saved) : true;
+          var saved = localStorage.getItem('lunchmate-theme-v2');
+          var isDark = saved !== null ? JSON.parse(saved) : false;
           if (isDark) {
             document.documentElement.setAttribute('data-theme', 'dark');
             document.documentElement.classList.add('dark');

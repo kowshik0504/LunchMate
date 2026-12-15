@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import {
@@ -7,6 +7,8 @@ import {
   getSchoolCoordinates,
   calculateHaversineRoadDistance,
 } from './parentConstants';
+import { useAppState } from '../../context/AppStateContext';
+import { syncParentAccountWithDb } from '../../services/paymentService';
 
 /**
  * Portaled modal for updating a child's grade, section, school transfer destination,
@@ -24,18 +26,38 @@ export const ParentSchoolEditModal = ({
   setHistoryLogs,
   showToast,
 }) => {
+  const { acceptTerms } = useAppState() || {};
+  const [schoolTermsAccepted, setSchoolTermsAccepted] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) setSchoolTermsAccepted(false);
+  }, [isOpen]);
+
   if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!schoolTermsAccepted) {
+      if (showToast) showToast('Please accept the School Transfer & Corridor Recalculation Terms first.', 'error');
+      return;
+    }
+    if (typeof acceptTerms === 'function') acceptTerms('schoolEdit');
+
     const finalSec = editSchoolForm.studentSection === 'Other / Custom'
       ? (editSchoolForm.customSection.trim().toUpperCase() || 'A')
       : editSchoolForm.studentSection;
     const finalClass = `${editSchoolForm.studentGrade}-${finalSec}`;
-    const newSchool = editSchoolForm.schoolName.trim() || parentProfile?.schoolName;
+    const newSchool = editSchoolForm.schoolName.trim() || parentProfile?.schoolName || '';
+    const isSchoolChanged = newSchool.toLowerCase() !== (parentProfile?.schoolName || '').trim().toLowerCase();
 
     const schoolDistrict = parentProfile?.schoolDistrict || (newSchool.toLowerCase().includes('chengal') ? 'Chengalpattu' : 'Chennai');
-    const newSchoolCoords = parentProfile?.schoolCoordinates || getSchoolCoordinates(newSchool, schoolDistrict);
+    const resolvedSchoolCoords = getSchoolCoordinates(newSchool, schoolDistrict);
+    const newSchoolCoords = isSchoolChanged
+      ? (resolvedSchoolCoords || null)
+      : (resolvedSchoolCoords || parentProfile?.schoolCoordinates || null);
+    const newSchoolMapsLink = newSchoolCoords?.mapsLink ||
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${newSchool}, ${schoolDistrict}, Tamil Nadu`)}`;
+
     const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null;
     const newDist = (homeCoords?.lat && homeCoords?.lng && newSchoolCoords?.lat && newSchoolCoords?.lng)
       ? calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, newSchoolCoords.lat, newSchoolCoords.lng)
@@ -47,13 +69,18 @@ export const ParentSchoolEditModal = ({
     const walletCredit = remainingDays > 0 && dailyDiff > 0 ? Math.round(dailyDiff * remainingDays) : 0;
     const updatedWallet = (parentProfile?.walletBalance || 0) + walletCredit;
 
-    updateParentProfile({
+    const profilePatch = {
       studentClass: finalClass,
       schoolName: newSchool,
+      schoolDistrict,
+      schoolCoordinates: newSchoolCoords,
+      schoolMapsLink: newSchoolMapsLink,
       lunchTime: editSchoolForm.lunchTime || parentProfile?.lunchTime,
       distanceKm: newDist,
       walletBalance: updatedWallet,
-    });
+    };
+    updateParentProfile(profilePatch);
+    syncParentAccountWithDb({ ...parentProfile, ...profilePatch }).catch(() => {});
     setSelectedDistance(newDist);
 
     if (walletCredit > 0) {
@@ -273,11 +300,36 @@ export const ParentSchoolEditModal = ({
               </select>
             </div>
 
+            <label style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 10,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: darkMode ? 'rgba(249,115,22,0.08)' : '#FFF7ED',
+              border: `1px solid ${schoolTermsAccepted ? 'rgba(16,185,129,0.45)' : 'rgba(249,115,22,0.35)'}`,
+              cursor: 'pointer',
+              fontSize: '0.75rem',
+              lineHeight: 1.4,
+              color: darkMode ? '#E2E8F0' : '#334155',
+            }}>
+              <input
+                type="checkbox"
+                checked={schoolTermsAccepted}
+                onChange={(e) => setSchoolTermsAccepted(e.target.checked)}
+                required
+                style={{ marginTop: 2, accentColor: '#F97316', cursor: 'pointer' }}
+              />
+              <span>
+                I confirm the updated school gate, class &amp; lunch bell details are accurate and agree to LunchMate&apos;s <strong>1-way morning corridor recalculation &amp; Terms</strong>.
+              </span>
+            </label>
+
             <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
               <button type="button" onClick={onClose} className="btn-outline" style={{ flex: 1, justifyContent: 'center' }}>
                 Cancel
               </button>
-              <button type="submit" className="btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
+              <button type="submit" disabled={!schoolTermsAccepted} className="btn-primary" style={{ flex: 1, justifyContent: 'center', opacity: schoolTermsAccepted ? 1 : 0.6 }}>
                 Save Changes
               </button>
             </div>

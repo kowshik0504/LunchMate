@@ -1,5 +1,5 @@
-import React from 'react';
-import { Calendar, School, ArrowRight, Clock, Navigation, Utensils, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { Calendar, School, ArrowRight, Clock, Navigation, Utensils, ShieldCheck, Star, Phone, AlertTriangle } from 'lucide-react';
 import { DeliveryProcedureLifecycle } from '../DeliveryProcedureLifecycle';
 
 /**
@@ -14,6 +14,7 @@ export const ParentOrdersTab = ({
   handleToggleHolidayPause,
   activeOrder,
   hasActiveSubscription,
+  pendingCharge,
   setActiveTab,
   setShowTour,
   targetSchoolCoords,
@@ -23,7 +24,38 @@ export const ParentOrdersTab = ({
   setIsTrackingActive,
   showToast,
   handleQuickFoodReady,
+  pendingRatingOrder,
+  submitDailyDriverRating,
 }) => {
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingFeedback, setRatingFeedback] = useState('');
+  const [postTrialChoice, setPostTrialChoice] = useState('continue');
+
+  const trialDay = Math.min(7, Math.max(1, Number(parentProfile?.trialDay) || 1));
+  const isRouteConfirmed = Boolean(parentProfile?.routeConfirmedByDriver && parentProfile?.assignedDriverName);
+  const isUsingBackup = Boolean(parentProfile?.isUsingBackupDriver && parentProfile?.backupDriver);
+  const activeDriverName = isUsingBackup
+    ? parentProfile.backupDriver.name
+    : (parentProfile?.assignedDriverName || activeOrder?.driverName || '');
+  const activeDriverPhone = isUsingBackup
+    ? parentProfile.backupDriver.phone
+    : (parentProfile?.assignedDriverPhone || activeOrder?.driverPhone || '');
+  const activeDriverVehicle = isUsingBackup
+    ? parentProfile.backupDriver.vehicle
+    : (parentProfile?.assignedDriverVehicle || activeOrder?.driverVehicle || '');
+
+  const handleRatingSubmit = (e) => {
+    e.preventDefault();
+    if (!pendingRatingOrder || typeof submitDailyDriverRating !== 'function') return;
+    submitDailyDriverRating({
+      orderId: pendingRatingOrder.id,
+      driverId: pendingRatingOrder.driverId || parentProfile?.assignedDriverId,
+      rating: ratingStars,
+      feedback: ratingFeedback.trim(),
+      postTrialDecision: trialDay >= 7 ? postTrialChoice : undefined,
+    });
+    setRatingFeedback('');
+  };
   const studentRows = [
     {
       emoji: '👦',
@@ -108,6 +140,208 @@ export const ParentOrdersTab = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+      {/* Waiting for Verified Driver Confirmation Banner */}
+      {hasActiveSubscription && !isRouteConfirmed && (
+        <div
+          data-testid="waiting-driver-confirmation-banner"
+          style={{
+            background: darkMode ? 'linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(26,18,11,0.85) 100%)' : 'linear-gradient(135deg, #FFFBEB 0%, #FFF7ED 100%)',
+            border: '1.5px solid #F59E0B',
+            borderRadius: 18,
+            padding: '16px 22px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 14,
+            boxShadow: '0 6px 20px rgba(245,158,11,0.15)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 280px', minWidth: 0 }}>
+            <div style={{ width: 42, height: 42, borderRadius: 12, background: '#F59E0B', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFF', flexShrink: 0 }}>
+              <Clock size={22} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 900, color: '#D97706' }}>
+                  Searching for Main Driver
+                </h4>
+                <span style={{ background: 'rgba(245,158,11,0.2)', color: '#D97706', padding: '2px 9px', borderRadius: 99, fontSize: '0.7rem', fontWeight: 800 }}>
+                  1-Week Driver Trial (Day {trialDay}/7)
+                </span>
+              </div>
+              <p style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: darkMode ? '#E2E8F0' : '#475569' }}>
+                Your paid pass is verified! Nearby verified drivers for {parentProfile?.schoolName || 'your school'} have received your route request. Food Ready unlocks as soon as your Main Driver confirms.
+              </p>
+            </div>
+          </div>
+          <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#D97706', background: 'rgba(245,158,11,0.14)', padding: '6px 12px', borderRadius: 10, maxWidth: '100%' }}>
+            ⏳ Pending Main Driver Acceptance
+          </span>
+        </div>
+      )}
+
+      {/* Assigned Daily Driver Lock & 1-Week Trial Banner + Backup Notice */}
+      {hasActiveSubscription && isRouteConfirmed && (
+        <div style={{
+          background: darkMode ? 'linear-gradient(135deg, rgba(16,185,129,0.12) 0%, rgba(12,18,26,0.9) 100%)' : '#ECFDF5',
+          border: `1.5px solid ${isUsingBackup ? '#F97316' : 'rgba(16,185,129,0.4)'}`,
+          borderRadius: 18,
+          padding: '16px 22px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 14,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div style={{ width: 44, height: 44, borderRadius: 12, background: isUsingBackup ? '#F97316' : '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFF', fontWeight: 900, flexShrink: 0 }}>
+              <ShieldCheck size={22} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.96rem', fontWeight: 900, color: 'var(--text-heading)' }}>
+                  {isUsingBackup ? `Verified Backup Driver: ${activeDriverName}` : `Locked Daily Driver: ${activeDriverName}`}
+                </span>
+                <span
+                  data-testid="parent-trial-badge"
+                  style={{ background: 'rgba(13,148,136,0.15)', color: '#0D9488', padding: '3px 10px', borderRadius: 99, fontSize: '0.72rem', fontWeight: 800 }}
+                >
+                  1-Week Driver Trial (Day {trialDay}/7) — Evaluate daily &amp; Continue or Switch Driver
+                </span>
+              </div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                {activeDriverVehicle || 'Verified Two-Wheeler'} • ⭐ {parentProfile?.assignedDriverRating || 4.9}
+                {isUsingBackup && (
+                  <span style={{ color: '#EA580C', fontWeight: 800, marginLeft: 8 }}>
+                    <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                    Backup assigned ({parentProfile?.driverUnavailableReason || 'Regular driver unavailable today'})
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          {activeDriverPhone && (
+            <a
+              href={`tel:${activeDriverPhone.replace(/\s+/g, '')}`}
+              style={{
+                background: darkMode ? 'rgba(255,255,255,0.08)' : '#FFFFFF',
+                border: '1px solid rgba(16,185,129,0.35)',
+                color: '#059669',
+                padding: '8px 14px',
+                borderRadius: 10,
+                fontSize: '0.78rem',
+                fontWeight: 800,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Phone size={14} /> Call Driver
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* Daily Driver Rating & Feedback Card (Post Gate Delivery) */}
+      {pendingRatingOrder && (
+        <form
+          onSubmit={handleRatingSubmit}
+          data-testid="daily-driver-rating-card"
+          style={{
+            background: darkMode ? 'linear-gradient(135deg, #1E1B2E 0%, #111827 100%)' : 'linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 100%)',
+            border: '2px solid #F59E0B',
+            borderRadius: 20,
+            padding: '20px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+            boxShadow: '0 12px 32px rgba(245,158,11,0.18)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 900, color: '#D97706', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                DAILY DELIVERY FEEDBACK • ORDER {pendingRatingOrder.id}
+              </div>
+              <h4 style={{ margin: '2px 0 0 0', fontSize: '1.15rem', fontWeight: 900, color: 'var(--text-heading)' }}>
+                How was {pendingRatingOrder.driverName || activeDriverName || 'your driver'} today?
+              </h4>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {[1, 2, 3, 4, 5].map((starVal) => (
+                <button
+                  key={starVal}
+                  type="button"
+                  onClick={() => setRatingStars(starVal)}
+                  aria-label={`Rate ${starVal} star${starVal > 1 ? 's' : ''}`}
+                  style={{
+                    background: starVal <= ratingStars ? '#F59E0B' : (darkMode ? 'rgba(255,255,255,0.08)' : '#F1F5F9'),
+                    color: starVal <= ratingStars ? '#FFF' : 'var(--text-muted)',
+                    border: 'none',
+                    borderRadius: 10,
+                    width: 36,
+                    height: 36,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Star size={18} fill={starVal <= ratingStars ? '#FFF' : 'none'} />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={ratingFeedback}
+            onChange={(e) => setRatingFeedback(e.target.value)}
+            placeholder="Share punctuality, tiffin care, or gate handover feedback (optional)..."
+            className="field-input"
+            style={{ width: '100%', padding: '10px 14px', borderRadius: 12 }}
+          />
+
+          {trialDay >= 7 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-heading)' }}>
+                7-Day Trial Complete — Choose Driver Preference:
+              </span>
+              {[
+                { id: 'continue', label: `Continue with ${pendingRatingOrder.driverName || activeDriverName || 'Same Driver'}` },
+                { id: 'switch', label: 'Switch to Another Verified Driver' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPostTrialChoice(opt.id)}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: 10,
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    background: postTrialChoice === opt.id ? '#EA580C' : 'transparent',
+                    color: postTrialChoice === opt.id ? '#FFF' : 'var(--text-heading)',
+                    border: postTrialChoice === opt.id ? '1.5px solid #EA580C' : '1px solid var(--border-medium)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn-saffron card-lift" style={{ padding: '10px 22px', borderRadius: 12, fontWeight: 900, fontSize: '0.86rem' }}>
+              Submit Daily Rating ({ratingStars} ★)
+            </button>
+          </div>
+        </form>
+      )}
+
       {holidayPauseConfig.enabled && (
         <div style={{
           background: darkMode ? 'rgba(234,88,12,0.12)' : '#FFF7ED',
@@ -243,22 +477,36 @@ export const ParentOrdersTab = ({
               </div>
               <div>
                 <h3 style={{ margin: '0 0 6px 0', fontSize: '1.4rem', fontWeight: 900, color: darkMode ? '#FFF' : '#0F172A', fontFamily: 'var(--font-display)' }}>
-                  No Active Lunch Pass Yet
+                  {pendingCharge ? 'Payment Pending (Not Paid Yet)' : 'No Active Lunch Pass Yet'}
                 </h3>
                 <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', maxWidth: 480, lineHeight: 1.55 }}>
-                  Welcome, {parentProfile?.parentName || 'Parent'}! Choose a 5-day trial, 20-day standard, or VIP lunch pass for {parentProfile?.studentName || 'your child'} to start hot doorstep tiffin delivery.
+                  {pendingCharge
+                    ? `You selected ${pendingCharge.planName || 'a Lunch Pass'} (₹${pendingCharge.amount}). Complete payment to LunchMate Escrow Wallet via YouPI to unlock daily deliveries.`
+                    : `Welcome, ${parentProfile?.parentName || 'Parent'}! Choose a 5-day trial, 20-day standard, or VIP lunch pass for ${parentProfile?.studentName || 'your child'} and complete YouPI payment to start delivery.`}
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('subscription')}
-                  className="btn-saffron card-lift"
-                  style={{ padding: '12px 24px', borderRadius: 14, fontWeight: 900, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 8 }}
-                >
-                  <span>View Passes &amp; Dynamic Pricing</span>
-                  <ArrowRight size={16} />
-                </button>
+                {pendingCharge ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('payments')}
+                    className="btn-saffron card-lift"
+                    style={{ padding: '12px 24px', borderRadius: 14, fontWeight: 900, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <span>Complete YouPI Payment (₹{pendingCharge.amount})</span>
+                    <ArrowRight size={16} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('subscription')}
+                    className="btn-saffron card-lift"
+                    style={{ padding: '12px 24px', borderRadius: 14, fontWeight: 900, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <span>View Passes &amp; Dynamic Pricing</span>
+                    <ArrowRight size={16} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowTour(true)}
@@ -358,47 +606,73 @@ export const ParentOrdersTab = ({
               </div>
               <div>
                 <div style={{ color: darkMode ? 'white' : '#1A120B', fontWeight: 800, fontSize: '1.25rem', marginBottom: 6 }}>
-                  Pass Active: {parentProfile?.subscriptionPlan || 'Active Lunch Pass'}
+                  {isRouteConfirmed
+                    ? `Pass Active: ${parentProfile?.subscriptionPlan || 'Active Lunch Pass'}`
+                    : `Searching for Verified Main Driver`}
                 </div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', maxWidth: 460, lineHeight: 1.55 }}>
-                  Today's hot tiffin pickup is scheduled for <strong>{parentProfile?.lunchTime || '12:30 PM'}</strong> delivery to {parentProfile?.schoolName || 'your registered school'}. When your child's tiffin is packed and warm, tap below to summon a nearby verified driver partner!
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', maxWidth: 500, lineHeight: 1.55 }}>
+                  {isRouteConfirmed ? (
+                    <>
+                      Today&apos;s hot tiffin pickup is scheduled for <strong>{parentProfile?.lunchTime || '12:30 PM'}</strong> delivery to {parentProfile?.schoolName || 'your registered school'}.
+                      <span style={{ display: 'block', color: '#EA580C', fontWeight: 700, marginTop: 4 }}>
+                        ⏰ Food Ready Cutoff Reminder: Pack &amp; tap Food Ready at least 45 mins before bell time.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Your payment for <strong>{parentProfile?.subscriptionPlan || 'LunchMate Pass'}</strong> is confirmed. We are matching a KYC-verified Main Driver near {parentProfile?.schoolName || 'your school'}. Once confirmed, your 1-Week Driver Trial &amp; daily &quot;Food Ready&quot; button will unlock here.
+                    </>
+                  )}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
-                <button
-                  type="button"
-                  onClick={handleQuickFoodReady}
-                  className="btn-saffron card-lift"
-                  style={{ padding: '12px 26px', borderRadius: 14, fontWeight: 900, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: 8 }}
-                >
-                  <Utensils size={18} />
-                  <span>Pack Tiffin &amp; Mark &quot;Food Ready&quot;</span>
-                  <ArrowRight size={16} />
-                </button>
+              {isRouteConfirmed ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+                  <button
+                    type="button"
+                    onClick={handleQuickFoodReady}
+                    className="btn-saffron card-lift"
+                    style={{ padding: '12px 26px', borderRadius: 14, fontWeight: 900, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <Utensils size={18} />
+                    <span>Pack Tiffin &amp; Mark &quot;Food Ready&quot;</span>
+                    <ArrowRight size={16} />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleHolidayPause}
-                  style={{
-                    background: darkMode ? 'rgba(255,255,255,0.06)' : '#FFF7ED',
-                    border: '1px solid #FDBA74',
-                    color: '#EA580C',
-                    borderRadius: 14,
-                    padding: '11px 18px',
-                    fontWeight: 800,
-                    fontSize: '0.86rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    cursor: 'pointer',
-                  }}
-                  title="Pause deliveries for holidays or weekends"
-                >
-                  <Calendar size={16} />
-                  <span>Pause for Holidays</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleHolidayPause}
+                    style={{
+                      background: darkMode ? 'rgba(255,255,255,0.06)' : '#FFF7ED',
+                      border: '1px solid #FDBA74',
+                      color: '#EA580C',
+                      borderRadius: 14,
+                      padding: '11px 18px',
+                      fontWeight: 800,
+                      fontSize: '0.86rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                    }}
+                    title="Pause deliveries for holidays or weekends"
+                  >
+                    <Calendar size={16} />
+                    <span>Pause for Holidays</span>
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('subscription')}
+                    className="btn-teal"
+                    style={{ padding: '11px 22px', borderRadius: 14, fontWeight: 800, fontSize: '0.88rem' }}
+                  >
+                    View Main &amp; Backup Driver Status →
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

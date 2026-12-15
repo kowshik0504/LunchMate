@@ -61,6 +61,7 @@ export const ParentEnrollmentFields = ({
   schoolMapsLink,
   setSchoolMapsLink,
   setSchoolCoords,
+  setIsCustomSchool,
   lunchTime,
   setLunchTime,
   gpsStatus,
@@ -76,6 +77,8 @@ export const ParentEnrollmentFields = ({
   setHomeCity,
   homePincode,
   setHomePincode,
+  siblingParentPhone = '',
+  setSiblingParentPhone,
 }) => (
   <div style={{
     background: 'rgba(249, 115, 22, 0.08)',
@@ -232,10 +235,11 @@ export const ParentEnrollmentFields = ({
       onDistrictChange={setSchoolDistrict}
       selectedSchool={schoolName}
       selectedSchoolMapsLink={schoolMapsLink}
-      onSchoolChange={(name, coords, mapsLink) => {
+      onSchoolChange={(name, coords, mapsLink, isCustom) => {
         setSchoolName(name);
         if (coords) setSchoolCoords(coords);
         if (mapsLink) setSchoolMapsLink(mapsLink);
+        if (typeof setIsCustomSchool === 'function') setIsCustomSchool(Boolean(isCustom));
       }}
       darkMode={true}
       showNote={true}
@@ -376,6 +380,32 @@ export const ParentEnrollmentFields = ({
         </div>
       </div>
     </div>
+
+    {typeof setSiblingParentPhone === 'function' && (
+      <div style={{
+        background: 'rgba(13, 148, 136, 0.10)',
+        border: '1.5px solid rgba(13, 148, 136, 0.35)',
+        borderRadius: 12,
+        padding: '12px 14px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}>
+        <label style={{ color: '#2DD4BF', fontSize: '0.73rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          Same-Family / Same-School Sibling Mobile (Optional)
+        </label>
+        <input
+          type="tel"
+          value={siblingParentPhone}
+          onChange={(e) => setSiblingParentPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+          placeholder="Child 1 registered 10-digit mobile (request same Main Driver & Floater)"
+          className="lm-auth-compact-input"
+        />
+        <span style={{ color: 'rgba(255,255,255,0.68)', fontSize: '0.7rem' }}>
+          If Child 1 is already at this exact school, we automatically notify your Child 1&apos;s Main Driver &amp; Floater so both siblings can share the same riders.
+        </span>
+      </div>
+    )}
 
     <div style={{
       background: 'rgba(239, 68, 68, 0.14)',

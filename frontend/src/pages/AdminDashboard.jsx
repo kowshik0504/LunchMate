@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 
 import { useAppState } from '../context/AppStateContext';
+import { ORDER_STATUSES, normalizeOrderStatus } from '../utils/deliveryConstants';
+import { openDriverKycDoc } from '../services/authService';
 import { ShieldCheck, AlertTriangle, Send, Check, FileText, BarChart3, Bike, Bot, CheckCircle2, GraduationCap, MapPin, ExternalLink, X, Building2 } from 'lucide-react';
 import { AdminHeroVisual } from '../components/AdminHeroVisual';
+import { AuroraBackdrop } from '../components/ui/GoldenHourGlass';
 
 const useScrollReveal = (dependency) => {
   useEffect(() => {
@@ -28,17 +31,20 @@ export const AdminDashboard = () => {
   
   const { 
     darkMode, 
-    drivers, 
+    drivers = [], 
     verifyDriverStatus, 
-    orders, 
-    escalatedChats, 
+    orders = [], 
+    escalatedChats = [], 
     resolveEscalatedChat, 
     showToast,
     pendingSchools = [],
     approvedSchools = [],
     approveCustomSchool,
-    rejectCustomSchool
-  } = useAppState();
+    rejectCustomSchool,
+  } = useAppState() || {};
+
+  const STATUS = ORDER_STATUSES;
+  const normStatus = normalizeOrderStatus;
 
   const [activeTab, setActiveTab] = useState('verification');
   const [selectedChatId, setSelectedChatId] = useState(escalatedChats[0]?.id || null);
@@ -49,7 +55,7 @@ export const AdminDashboard = () => {
   useEffect(() => {
     const handleHash = () => {
       const hash = window.location.hash.replace('#', '');
-      if (['verification', 'orders', 'support', 'finances'].includes(hash)) {
+      if (['verification', 'schoolApprovals', 'orders', 'support', 'finances'].includes(hash)) {
         setActiveTab(hash);
       }
     };
@@ -60,8 +66,18 @@ export const AdminDashboard = () => {
 
   useScrollReveal(activeTab);
 
-  const pendingDrivers = drivers.filter(d => d.status === 'Pending Verification');
-  const verifiedDrivers = drivers.filter(d => d.status === 'Verified');
+  const pendingDrivers = drivers.filter((d) => d.status === 'Pending Verification');
+  const verifiedDrivers = drivers.filter((d) => d.status === 'Verified');
+  const rejectedDrivers = drivers.filter((d) => d.status === 'Rejected');
+
+  // Dynamic platform analytics derived strictly from live orders state
+  const totalOrdersCount = orders.length;
+  const deliveredOrders = orders.filter((o) => normStatus(o.status) === STATUS.DELIVERED);
+  const grossRevenue = orders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+  const settledGrossRevenue = deliveredOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+  const driverPayouts = deliveredOrders.reduce((sum, o) => sum + Math.round((Number(o.price) || 0) * 0.85), 0);
+  const netCommission = settledGrossRevenue - driverPayouts;
+  const avgOrderValue = totalOrdersCount > 0 ? Math.round(grossRevenue / totalOrdersCount) : 0;
 
   const handleSendAdminReply = (resolveAfter = true, customText = null) => {
     const textToSend = (customText ?? adminReplyText).trim();
@@ -91,7 +107,8 @@ export const AdminDashboard = () => {
   };
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg-base)', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
+    <div className="lm-aurora-shell" style={{ minHeight: '100dvh', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
+      <AuroraBackdrop />
       <div className="noise-overlay" />
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         
@@ -145,13 +162,17 @@ export const AdminDashboard = () => {
           {[
             { id: 'verification', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><FileText size={16} /> Driver Approvals ({pendingDrivers.length})</span> },
             { id: 'schoolApprovals', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><GraduationCap size={16} /> Unlisted Schools ({pendingSchools.length})</span> },
-            { id: 'analytics', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={16} /> Analytics & Revenue Split</span> },
-            { id: 'activeOrders', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Bike size={16} /> Live Fleet Monitor ({orders.length})</span> },
-            { id: 'supportEscalation', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Bot size={16} /> AI Inbox ({escalatedChats.filter(c => c.status === 'Open').length})</span> }
+            { id: 'finances', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={16} /> Finances &amp; Revenue Split</span> },
+            { id: 'orders', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Bike size={16} /> Live Fleet Monitor ({orders.length})</span> },
+            { id: 'support', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Bot size={16} /> AI Inbox ({escalatedChats.filter(c => String(c.status || '').toLowerCase() === 'open').length})</span> }
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id);
+                window.location.hash = tab.id;
+              }}
               style={{
                 background: activeTab === tab.id
                   ? (darkMode ? 'linear-gradient(135deg, #D97706 0%, #B45309 100%)' : '#1A120B')
@@ -206,27 +227,35 @@ export const AdminDashboard = () => {
                         <FileText size={18} /> Identity Documents
                       </h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                        <div style={{ padding: '12px 16px', background: 'var(--bg-base)', border: '1px solid var(--border-medium)', borderRadius: 12, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ color: 'var(--text-muted)' }}>Aadhaar</span>
-                          <strong style={{ color: '#EA580C' }}>{reviewingDriver.documents.aadhaar}</strong>
-                        </div>
-                        <div style={{ padding: '12px 16px', background: 'var(--bg-base)', border: '1px solid var(--border-medium)', borderRadius: 12, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ color: 'var(--text-muted)' }}>License</span>
-                          <strong style={{ color: 'var(--text-heading)' }}>{reviewingDriver.documents.license}</strong>
-                        </div>
-                        <div style={{ padding: '12px 16px', background: 'var(--bg-base)', border: '1px solid var(--border-medium)', borderRadius: 12, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ color: 'var(--text-muted)' }}>PAN</span>
-                          <strong style={{ color: 'var(--text-heading)' }}>{reviewingDriver.documents.pan}</strong>
-                        </div>
+                        {[
+                          { label: 'Aadhaar', file: reviewingDriver.documents?.aadhaar, accent: '#EA580C' },
+                          { label: 'License', file: reviewingDriver.documents?.license, accent: 'var(--text-heading)' },
+                          { label: 'PAN', file: reviewingDriver.documents?.pan, accent: 'var(--text-heading)' },
+                        ].map((doc) => (
+                          <div key={doc.label} style={{ padding: '12px 16px', background: 'var(--bg-base)', border: '1px solid var(--border-medium)', borderRadius: 12, fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                            <span style={{ color: 'var(--text-muted)' }}>{doc.label}</span>
+                            {doc.file ? (
+                              <button
+                                type="button"
+                                onClick={() => openDriverKycDoc(doc.file).catch((err) => showToast(err.message, 'error'))}
+                                style={{ background: 'rgba(13,148,136,0.12)', color: '#0D9488', border: '1px solid rgba(13,148,136,0.3)', borderRadius: 8, padding: '5px 10px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                              >
+                                <ExternalLink size={13} /> {doc.file}
+                              </button>
+                            ) : (
+                              <strong style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>Not uploaded</strong>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     <button 
+                      type="button"
                       onClick={() => { 
                         verifyDriverStatus(reviewingDriver.id, 'Verified'); 
-                        showToast(reviewingDriver.name + ' has been verified and activated!', 'success');
                         setReviewingDriver(null);
                       }} 
                       className="btn-primary" 
@@ -235,6 +264,7 @@ export const AdminDashboard = () => {
                       <Check size={20} style={{ marginRight: 8 }} /> Approve & Activate
                     </button>
                     <button 
+                      type="button"
                       onClick={() => {
                         verifyDriverStatus(reviewingDriver.id, 'Rejected');
                         setReviewingDriver(null);
@@ -270,10 +300,10 @@ export const AdminDashboard = () => {
                         </div>
 
                         <div style={{ background: 'var(--bg-card-warm)', padding: 18, borderRadius: 16, fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 20, display: 'flex', flexDirection: 'column', gap: 8, border: '1px solid var(--border-light)' }}>
-                          <div> Vehicle: <strong style={{ color: 'var(--text-heading)' }}>{drv.vehicle}</strong></div>
-                          <div> Aadhaar: <strong style={{ color: '#F97316' }}>{drv.documents.aadhaar}</strong></div>
-                          <div> Driving License: <strong style={{ color: 'var(--text-heading)' }}>{drv.documents.license}</strong></div>
-                          <div> PAN: <strong style={{ color: 'var(--text-heading)' }}>{drv.documents.pan}</strong></div>
+                          <div> Vehicle: <strong style={{ color: 'var(--text-heading)' }}>{drv.vehicle || drv.vehicleModel || 'Not set'}</strong></div>
+                          <div> Aadhaar: <strong style={{ color: '#F97316' }}>{drv.documents?.aadhaar || 'Not uploaded'}</strong></div>
+                          <div> Driving License: <strong style={{ color: 'var(--text-heading)' }}>{drv.documents?.license || 'Not uploaded'}</strong></div>
+                          <div> PAN: <strong style={{ color: 'var(--text-heading)' }}>{drv.documents?.pan || 'Not uploaded'}</strong></div>
                         </div>
 
                         <button onClick={() => setReviewingDriver(drv)} className="btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
@@ -424,7 +454,12 @@ export const AdminDashboard = () => {
                             Submitted By: <strong style={{ color: 'var(--text-heading)' }}>{sch.submittedBy}</strong> ({sch.studentName} — {sch.studentClass})
                           </div>
                           <div>
-                            GPS Coordinates: <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>{sch.lat.toFixed(4)}°N, {sch.lng.toFixed(4)}°E</strong>
+                            GPS Coordinates:{' '}
+                            <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>
+                              {Number.isFinite(Number(sch.lat)) && Number.isFinite(Number(sch.lng))
+                                ? `${Number(sch.lat).toFixed(4)}°N, ${Number(sch.lng).toFixed(4)}°E`
+                                : 'Coordinates pending'}
+                            </strong>
                           </div>
                           <div>
                             Submitted: <span style={{ color: 'var(--text-light)' }}>{sch.submittedAt}</span>
@@ -553,34 +588,34 @@ export const AdminDashboard = () => {
           </div>
         )}
 
-        {/* TAB 2: ANALYTICS */}
-        {activeTab === 'analytics' && (
+        {/* TAB 2: FINANCES & REVENUE SPLIT */}
+        {activeTab === 'finances' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 24, marginBottom: 36 }}>
             <div className="card reveal-scale reveal-delay-1 card-lift" style={{ padding: 26, background: 'rgba(249,115,22,0.03)' }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Total Daily Orders</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#F97316', margin: '8px 0 4px' }}>248</div>
-              <span style={{ fontSize: '0.75rem', color: '#15803D' }}>+18% from last week</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Total Network Orders</span>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#F97316', margin: '8px 0 4px' }}>{totalOrdersCount}</div>
+              <span style={{ fontSize: '0.75rem', color: '#15803D' }}>{deliveredOrders.length} Gate-OTP settled • {rejectedDrivers.length} rejected KYC</span>
             </div>
             <div className="card reveal-scale reveal-delay-2 card-lift" style={{ padding: 26, background: 'rgba(217,119,6,0.03)' }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Platform Gross Revenue</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#D97706', margin: '8px 0 4px' }}>₹14,880</div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Average ₹60 / order</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Platform Gross Order Value</span>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#D97706', margin: '8px 0 4px' }}>₹{grossRevenue}</div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Average ₹{avgOrderValue} / order</span>
             </div>
             <div className="card reveal-scale reveal-delay-3 card-lift" style={{ padding: 26, background: 'rgba(21,128,61,0.03)' }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Driver Payouts (85%)</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#15803D', margin: '8px 0 4px' }}>₹12,648</div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Directly distributed</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Driver Payouts Settled (85%)</span>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#15803D', margin: '8px 0 4px' }}>₹{driverPayouts}</div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Credited upon Gate OTP verification</span>
             </div>
             <div className="card reveal-scale reveal-delay-4 card-lift" style={{ padding: 26, background: 'rgba(13,148,136,0.03)' }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Net Commission (15%)</span>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#0D9488', margin: '8px 0 4px' }}>₹2,232</div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Operation margin</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Net Platform Commission (15%)</span>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '2.4rem', fontWeight: 700, color: '#0D9488', margin: '8px 0 4px' }}>₹{netCommission}</div>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>From settled deliveries</span>
             </div>
           </div>
         )}
 
         {/* TAB 3: LIVE FLEET */}
-        {activeTab === 'activeOrders' && (
+        {activeTab === 'orders' && (
           <div className="card reveal" style={{ padding: 'clamp(16px, 3.5vw, 36px)' }}>
             <h3 style={{ fontSize: 'clamp(1.15rem, 2.5vw, 1.4rem)', fontFamily: 'var(--font-display)', marginBottom: 24, color: 'var(--text-heading)' }}>Live Deliveries Fleet Overview</h3>
             <div className="lm-table-scroll">
@@ -592,30 +627,39 @@ export const AdminDashboard = () => {
                   <th>Student & Destination</th>
                   <th>Driver</th>
                   <th>Pickup OTP</th>
-                  <th>Delivery OTP</th>
+                  <th>Gate OTP</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {orders.map((ord) => (
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: '28px 14px', color: 'var(--text-muted)' }}>
+                      No active or historical orders yet.
+                    </td>
+                  </tr>
+                ) : orders.map((ord) => {
+                  const st = normStatus(ord.status);
+                  return (
                   <tr key={ord.id}>
                     <td style={{ color: '#F97316', fontWeight: 700 }}>{ord.id}</td>
                     <td>{ord.parentName}</td>
                     <td>{ord.studentName} ({ord.schoolName})</td>
-                    <td style={{ color: '#0D9488', fontWeight: 600 }}>{ord.driverName}</td>
-                    <td style={{ letterSpacing: '2px', color: '#D97706', fontWeight: 700 }}>{ord.pickupOtp}</td>
-                    <td style={{ letterSpacing: '2px', color: '#0D9488', fontWeight: 700 }}>{ord.deliveryOtp}</td>
+                    <td style={{ color: '#0D9488', fontWeight: 600 }}>{ord.driverName || 'Unassigned'}</td>
+                    <td style={{ letterSpacing: '2px', color: '#D97706', fontWeight: 700 }}>{ord.pickupOtp || '—'}</td>
+                    <td style={{ letterSpacing: '2px', color: '#0D9488', fontWeight: 700 }}>{ord.gateOtp || ord.deliveryOtp || '—'}</td>
                     <td>
                       <span style={{ 
-                        background: ord.status === 'Delivered' ? 'rgba(21,128,61,0.1)' : 'rgba(249,115,22,0.1)', 
-                        color: ord.status === 'Delivered' ? '#15803D' : '#F97316', 
+                        background: st === STATUS.DELIVERED ? 'rgba(21,128,61,0.1)' : 'rgba(249,115,22,0.1)', 
+                        color: st === STATUS.DELIVERED ? '#15803D' : '#F97316', 
                         padding: '4px 10px', borderRadius: 12, fontSize: '0.78rem', fontWeight: 700 
                       }}>
-                        {ord.status}
+                        {st}
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             </div>
@@ -623,7 +667,7 @@ export const AdminDashboard = () => {
         )}
 
         {/* TAB 4: AI SUPPORT */}
-        {activeTab === 'supportEscalation' && (
+        {activeTab === 'support' && (
           <div className="lm-split-1-15">
             
             {/* Left Queue */}
@@ -633,7 +677,7 @@ export const AdminDashboard = () => {
                   <AlertTriangle size={18} /> Support Queue ({escalatedChats.length})
                 </h4>
                 <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#EA580C' }}>
-                  {escalatedChats.filter((c) => c.status === 'Open').length} Open
+                  {escalatedChats.filter((c) => String(c.status || '').toLowerCase() === 'open').length} Open
                 </span>
               </div>
 
@@ -669,12 +713,12 @@ export const AdminDashboard = () => {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                           <strong style={{ color: 'var(--text-heading)', fontSize: '0.92rem' }}>
-                            {chat.userName} ({chat.userRole})
+                            {chat.userName || chat.parentName || 'User'} ({chat.userRole || 'Parent'})
                           </strong>
                           <span
                             style={{
                               fontSize: '0.72rem',
-                              color: chat.status === 'Open' ? '#F97316' : '#15803D',
+                              color: String(chat.status || '').toLowerCase() === 'open' ? '#F97316' : '#15803D',
                               fontWeight: 700,
                             }}
                           >
@@ -684,7 +728,7 @@ export const AdminDashboard = () => {
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
                           <span style={{ fontSize: '0.68rem', fontWeight: 700, color: priColor, background: `${priColor}18`, padding: '2px 7px', borderRadius: 99 }}>
-                            {chat.priority || 'NORMAL'}
+                            {String(chat.priority || 'NORMAL').toUpperCase()}
                           </span>
                           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                             #{chat.id}
@@ -697,7 +741,7 @@ export const AdminDashboard = () => {
                         </div>
 
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>
-                          {chat.reason}
+                          {chat.reason || chat.category || 'Support Inquiry'}
                         </p>
                       </div>
                     );
@@ -787,27 +831,29 @@ export const AdminDashboard = () => {
 
                 {/* Transcript */}
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16, paddingRight: 6 }}>
-                  {(selectedChat.messages || []).map((m, idx) => (
+                  {(selectedChat.messages || []).map((m, idx) => {
+                    const msgSender = m.sender || m.role || 'user';
+                    return (
                     <div
                       key={idx}
                       style={{
-                        alignSelf: m.sender === 'admin' ? 'flex-end' : 'flex-start',
+                        alignSelf: msgSender === 'admin' ? 'flex-end' : 'flex-start',
                         background:
-                          m.sender === 'user'
+                          msgSender === 'user'
                             ? 'var(--bg-card-warm)'
-                            : m.sender === 'admin'
+                            : msgSender === 'admin'
                             ? '#0D9488'
                             : 'rgba(217,119,6,0.1)',
                         padding: '11px 15px',
                         borderRadius: 16,
                         fontSize: '0.86rem',
                         maxWidth: '82%',
-                        color: m.sender === 'admin' ? 'white' : 'var(--text-heading)',
-                        border: m.sender === 'user' ? '1px solid var(--border-light)' : 'none',
+                        color: msgSender === 'admin' ? 'white' : 'var(--text-heading)',
+                        border: msgSender === 'user' ? '1px solid var(--border-light)' : 'none',
                       }}
                     >
-                      <div style={{ fontSize: '0.68rem', color: m.sender === 'admin' ? 'rgba(255,255,255,0.75)' : 'var(--text-light)', fontWeight: 700, marginBottom: 4 }}>
-                        {m.sender.toUpperCase()} {m.timestamp ? `• ${m.timestamp}` : ''}
+                      <div style={{ fontSize: '0.68rem', color: msgSender === 'admin' ? 'rgba(255,255,255,0.75)' : 'var(--text-light)', fontWeight: 700, marginBottom: 4 }}>
+                        {String(msgSender).toUpperCase()} {m.timestamp ? `• ${m.timestamp}` : ''}
                       </div>
                       {m.photo && (
                         <img
@@ -816,12 +862,13 @@ export const AdminDashboard = () => {
                           style={{ maxWidth: 180, maxHeight: 120, borderRadius: 8, marginBottom: 6, display: 'block', objectFit: 'cover' }}
                         />
                       )}
-                      {m.text}
+                      {m.text || m.content}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {selectedChat.status === 'Open' ? (
+                {String(selectedChat.status || '').toLowerCase() === 'open' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {/* Quick Admin Macros */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

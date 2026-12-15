@@ -191,7 +191,10 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
   // Sync Admin replies & resolution status back into the open drawer
   useEffect(() => {
     if (!liveTicket) return;
-    const adminMessages = (liveTicket.messages || []).filter((m) => m.sender === 'admin');
+    const isResolved = String(liveTicket.status || '').toLowerCase() === 'resolved';
+    const adminMessages = (liveTicket.messages || []).filter(
+      (m) => (m.sender || m.role) === 'admin'
+    );
     if (adminMessages.length > syncedAdminCountRef.current) {
       const newlyArrived = adminMessages.slice(syncedAdminCountRef.current);
       syncedAdminCountRef.current = adminMessages.length;
@@ -199,10 +202,10 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
         ...prev,
         ...newlyArrived.map((m) => ({
           sender: 'admin',
-          text: m.text,
+          text: m.text || m.content || '',
           timestamp: m.timestamp || getNowTime(),
         })),
-        ...(liveTicket.status === 'Resolved'
+        ...(isResolved
           ? [
               {
                 sender: 'system',
@@ -339,7 +342,7 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
   const handleOptionClick = (opt) => {
     if (isTyping) return;
 
-    if (opt.id === 'back_menu' && liveTicket?.status === 'Resolved') {
+    if (opt.id === 'back_menu' && String(liveTicket?.status || '').toLowerCase() === 'resolved') {
       resetConversation();
       return;
     }
@@ -402,7 +405,7 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
     setInput('');
 
     // 1. Live ticket active & still Open: stream message straight to Admin Inbox
-    if (liveTicket && liveTicket.status === 'Open') {
+    if (liveTicket && String(liveTicket.status || '').toLowerCase() === 'open') {
       appendEscalatedMessage(liveTicket.id, {
         sender: 'user',
         text: userText,
@@ -414,7 +417,7 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
     }
 
     // 2. If previous ticket was resolved and user writes again, reset ticket lock cleanly
-    if (liveTicket && liveTicket.status === 'Resolved') {
+    if (liveTicket && String(liveTicket.status || '').toLowerCase() === 'resolved') {
       setActiveTicketId(null);
     }
 
@@ -507,7 +510,7 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
   };
 
   const triggerManualEscalation = () => {
-    if (liveTicket && liveTicket.status === 'Open') return;
+    if (liveTicket && String(liveTicket.status || '').toLowerCase() === 'open') return;
     const nextMessages = [
       ...messages,
       { sender: 'user', text: 'Connect me to a Human Support Specialist', timestamp: getNowTime() },
@@ -518,14 +521,26 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
   const lastAiMsg = [...messages].reverse().find((m) => m.sender === 'ai' || m.sender === 'system');
   const showPhotoStrip =
     Boolean(flowState.requiresPhotoUpload || lastAiMsg?.requiresPhotoUpload || attachedPhoto) &&
-    (!liveTicket || liveTicket.status === 'Open');
+    (!liveTicket || String(liveTicket.status || '').toLowerCase() === 'open');
   const expectMeta = flowState.expectInput ? EXPECT_INPUT_META[flowState.expectInput] : null;
   const activePriorityStyle = liveTicket
-    ? PRIORITY_STYLES[liveTicket.priority] || PRIORITY_STYLES.NORMAL
+    ? PRIORITY_STYLES[String(liveTicket.priority || liveTicket.urgency || 'NORMAL').toUpperCase()] || PRIORITY_STYLES.NORMAL
     : null;
+
+  React.useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && onClose) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="LunchMate Care AI Support"
       data-testid="ai-chat-drawer"
       style={{
         position: 'fixed',
@@ -610,16 +625,18 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
                     padding: '2px 8px',
                     borderRadius: 99,
                     background:
-                      liveTicket.status === 'Resolved' ? 'rgba(21,128,61,0.14)' : activePriorityStyle.bg,
-                    color: liveTicket.status === 'Resolved' ? '#15803D' : activePriorityStyle.color,
+                      String(liveTicket.status || '').toLowerCase() === 'resolved'
+                        ? 'rgba(21,128,61,0.14)'
+                        : activePriorityStyle.bg,
+                    color: String(liveTicket.status || '').toLowerCase() === 'resolved' ? '#15803D' : activePriorityStyle.color,
                     border: `1px solid ${
-                      liveTicket.status === 'Resolved'
+                      String(liveTicket.status || '').toLowerCase() === 'resolved'
                         ? 'rgba(21,128,61,0.35)'
                         : activePriorityStyle.border
                     }`,
                   }}
                 >
-                  #{liveTicket.id} • {liveTicket.status === 'Resolved' ? 'Resolved' : `${liveTicket.priority} Queue`}
+                  #{liveTicket.id} • {String(liveTicket.status || '').toLowerCase() === 'resolved' ? 'Resolved' : `${String(liveTicket.priority || 'NORMAL').toUpperCase()} Queue`}
                 </span>
               </div>
             ) : (
@@ -1050,7 +1067,7 @@ export const AIChatDrawer = ({ isOpen, onClose }) => {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
-            liveTicket?.status === 'Open'
+            String(liveTicket?.status || '').toLowerCase() === 'open'
               ? `Reply to Specialist on #${liveTicket.id}...`
               : expectMeta
               ? expectMeta.placeholder

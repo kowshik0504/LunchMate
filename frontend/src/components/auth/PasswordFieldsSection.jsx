@@ -4,13 +4,11 @@ import { evaluatePasswordStrength } from '../../utils/passwordValidation';
 
 /**
  * Renders password entry, live sign-up password rules + confirm field,
- * and demo credential reveal helper for Driver/Admin sign-in.
+ * and non-sensitive password-reset guidance during sign-in.
  */
 export const PasswordFieldsSection = ({
   authMode,
   pendingGoogleAuth,
-  selectedRole,
-  role,
   error,
   password,
   setPassword,
@@ -22,9 +20,6 @@ export const PasswordFieldsSection = ({
   setShowConfirmPassword,
   showForgotHelp,
   setShowForgotHelp,
-  fillDemoCreds,
-  savedAccounts,
-  setPhone,
 }) => {
   if (authMode === 'signup' && pendingGoogleAuth) {
     return null;
@@ -156,85 +151,35 @@ export const PasswordFieldsSection = ({
         </div>
       )}
 
-      {authMode === 'signin' && selectedRole.id !== 'parent' && (
-        <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
+      {authMode === 'signin' && (
+        <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: '0.74rem' }}>
           <button
             type="button"
             onClick={() => setShowForgotHelp(!showForgotHelp)}
-            style={{ background: 'none', border: 'none', color: '#F97316', cursor: 'pointer', fontWeight: 800, textDecoration: 'underline', padding: 0 }}
+            style={{ background: 'none', border: 'none', color: '#F97316', cursor: 'pointer', fontWeight: 700, textDecoration: 'underline', padding: 0 }}
           >
-            Forgot Password? Reveal Login
-          </button>
-          <button
-            type="button"
-            onClick={fillDemoCreds}
-            style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', fontWeight: 700, padding: 0 }}
-          >
-            ⚡ Auto-Fill
+            Forgot Password?
           </button>
         </div>
       )}
 
-      {showForgotHelp && authMode === 'signin' && selectedRole.id !== 'parent' && (
+      {showForgotHelp && authMode === 'signin' && (
         <div style={{
           marginTop: 10,
           background: 'rgba(249,115,22,0.12)',
           border: '1px solid rgba(249,115,22,0.35)',
           borderRadius: 12,
           padding: '12px 14px',
-          fontSize: '0.78rem',
+          fontSize: '0.76rem',
           color: '#FFF',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
+          lineHeight: 1.5,
         }}>
-          <div style={{ fontWeight: 800, color: '#F97316', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🔑</span> System Login Credentials:
+          <div style={{ fontWeight: 800, color: '#F97316', marginBottom: 4 }}>
+            Need help signing in?
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: 'rgba(255,255,255,0.7)' }}>Phone:</span>
-            <strong style={{ color: '#FFF', fontFamily: 'monospace' }}>{role.credentials.phone}</strong>
+          <div style={{ color: 'rgba(255,255,255,0.82)' }}>
+            Parents can re-verify via <strong>Sign Up + Mobile OTP</strong> or sign in with Google. Drivers and Admins should contact LunchMate Operations Support to reset credentials.
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: 'rgba(255,255,255,0.7)' }}>Password:</span>
-            <strong style={{ color: '#10B981', fontFamily: 'monospace' }}>{role.credentials.password}</strong>
-          </div>
-
-          {savedAccounts.some((acc) => acc.phone && acc.password) && (
-            <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
-              <div style={{ color: '#CBD5E1', fontSize: '0.70rem', marginBottom: 4 }}>Accounts created on this browser:</div>
-              {savedAccounts.filter((acc) => acc.phone && acc.password).map((acc, idx) => (
-                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
-                  <span style={{ fontSize: '0.72rem' }}>{acc.phone}: <strong style={{ color: '#F59E0B' }}>{acc.password}</strong> ({acc.name})</span>
-                  <button
-                    type="button"
-                    onClick={() => { setPhone(acc.phone); setPassword(acc.password); setShowForgotHelp(false); }}
-                    style={{ background: '#F97316', color: '#FFF', border: 'none', borderRadius: 4, padding: '2px 7px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer' }}
-                  >
-                    Fill
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => { fillDemoCreds(); setShowForgotHelp(false); }}
-            style={{
-              marginTop: 6,
-              background: 'linear-gradient(135deg, #F97316, #EA580C)',
-              color: '#FFF',
-              border: 'none',
-              borderRadius: 8,
-              padding: '8px 12px',
-              fontWeight: 800,
-              fontSize: '0.76rem',
-              cursor: 'pointer',
-            }}
-          >
-            ⚡ One-Click Fill ({role.credentials.phone} / {role.credentials.password})
-          </button>
         </div>
       )}
     </div>

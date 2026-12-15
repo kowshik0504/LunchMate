@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { ArrowRight, Sparkles, CheckCircle2, UserCheck } from 'lucide-react';
-import { getSchoolCoordinates, calculateHaversineRoadDistance } from './ParentDashboard';
+import { resolveSchoolMeta, calculateHaversineRoadDistance } from '../utils/roadRouting';
+import { detectDevicePositionWithAddress } from '../utils/geolocationHelper';
+import { buildGoogleMapsPlaceUrl } from '../utils/mapsUrl';
 import { PhoneOtpVerifier } from '../components/PhoneOtpVerifier';
 import { validateSignupPassword } from '../utils/passwordValidation';
 import { cleanIndianPhone, isValidIndianMobile } from '../utils/phoneValidation';
@@ -12,7 +14,11 @@ import { GoogleIcon, SLIDES, ROLES } from '../components/auth/authConstants';
 import { PasswordFieldsSection } from '../components/auth/PasswordFieldsSection';
 import { ParentEnrollmentFields } from '../components/auth/ParentEnrollmentFields';
 import { LoginBackdrop, LoginHeaderSection, LoginTrustFooter } from '../components/auth/LoginChrome';
+import { SignupTermsSection } from '../components/auth/SignupTermsSection';
 import { CircularSpinner } from '../components/ui/Loaders';
+import { loginWithPassword, registerAccount } from '../services/authService';
+import { isBackendUnavailableError } from '../services/apiClient';
+import { syncParentAccountWithDb, buildSubscriptionPatchFromDb } from '../services/paymentService';
 
 function formatDobInput(rawVal, prevVal) {
   const isDeleting = rawVal.length < prevVal.length;
@@ -30,7 +36,7 @@ function formatDobInput(rawVal, prevVal) {
 }
 
 export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBack }) => {
-  const { setActiveRole, intendedRole: contextIntendedRole, closeLogin, showToast, parentProfile, updateParentProfile, submitCustomSchool } = useAppState();
+  const { setActiveRole, intendedRole: contextIntendedRole, closeLogin, showToast, parentProfile, updateParentProfile, submitCustomSchool, loginWithSession } = useAppState();
   const effectiveIntendedRole = propIntendedRole || contextIntendedRole || 'parent';
 
   const initialRole = ROLES.find((r) => r.id === effectiveIntendedRole) || ROLES[0];
@@ -54,17 +60,16 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
   const [schoolName, setSchoolName] = useState('');
   const [schoolMapsLink, setSchoolMapsLink] = useState('');
   const [schoolCoords, setSchoolCoords] = useState(null);
+  const [isCustomSchool, setIsCustomSchool] = useState(false);
   const [lunchTime, setLunchTime] = useState('');
+  const [siblingParentPhone, setSiblingParentPhone] = useState('');
+  const [driverVehicle, setDriverVehicle] = useState('');
+  const [driverLicense, setDriverLicense] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
-  const [savedAccounts] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [signupTermsAccepted, setSignupTermsAccepted] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState(null);
@@ -93,55 +98,27 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
   };
 
   const fetchLiveParentGps = () => {
-    setGpsStatus('locating');
-    if (!navigator.geolocation) {
-      setGpsStatus('fallback');
-      setHomeCoords({ lat: 13.0827, lng: 80.2707 });
-      setDetectedLocality('Central Chennai (Device Network Pin)');
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
+    detectDevicePositionWithAddress({
+      onStart: () => setGpsStatus('locating'),
+      onPosition: ({ lat, lng, accuracy }) => {
         setHomeCoords({ lat, lng });
-        setGpsAccuracy(Math.round(pos.coords.accuracy || 12));
+        setGpsAccuracy(accuracy);
         setGpsStatus('success');
-
-        fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
-          headers: { 'Accept-Language': 'en' },
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            if (data?.address) {
-              const a = data.address;
-              const street = [a.house_number, a.road].filter(Boolean).join(' ');
-              const villageArea = a.neighbourhood || a.suburb || a.village || a.city_district || 'Anna Nagar East';
-              const city = a.city || a.town || a.county || 'Chennai';
-              const postcode = a.postcode || '600102';
-              const place = [a.road || a.pedestrian || a.suburb, villageArea, city].filter(Boolean).join(', ');
-              setDetectedLocality(place || data.display_name?.split(',').slice(0, 3).join(', ') || `Live GPS (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`);
-              if (villageArea) setHomeVillage(villageArea);
-              if (city) setHomeCity(city);
-              if (postcode) setHomePincode(postcode.replace(/\D/g, '').slice(0, 6));
-              if (street && !homeStreet) setHomeStreet(street);
-            } else {
-              setDetectedLocality(`Live GPS (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`);
-            }
-          })
-          .catch(() => {
-            setDetectedLocality(`Live GPS (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`);
-          });
       },
-      (err) => {
-        console.warn('Parent GPS detection error:', err);
+      onAddress: ({ lat, lng, resolved, street, village, city, postcode }) => {
+        setDetectedLocality(resolved || `Live GPS (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`);
+        if (village) setHomeVillage(village);
+        if (city) setHomeCity(city);
+        if (postcode) setHomePincode(postcode);
+        if (street && !homeStreet) setHomeStreet(street);
+      },
+      onError: () => {
         setGpsStatus('fallback');
         setHomeCoords({ lat: 13.0827, lng: 80.2707 });
         setDetectedLocality('Central Chennai / Anna Nagar (Fallback Pin)');
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+      defaultCity: 'Chennai',
+    });
   };
 
   useEffect(() => {
@@ -186,23 +163,22 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     setName('');
   };
 
-  const fillDemoCreds = () => {
-    if (selectedRole.id === 'parent') return;
-    setPhone(selectedRole.credentials.phone);
-    setPassword(selectedRole.credentials.password);
-    setError('');
-  };
-
   const finishAuthRedirect = () => {
     if (onLoginSuccess) onLoginSuccess();
-    else closeLogin();
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
-    const cleanPhone = cleanIndianPhone(phone);
-    if (cleanPhone.length !== 10) {
+    const rawLogin = String(phone || '').trim();
+    const isEmailLogin = rawLogin.includes('@');
+    const cleanPhone = isEmailLogin ? '' : cleanIndianPhone(rawLogin);
+    if (isEmailLogin) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawLogin)) {
+        setError('Please enter a valid email address.');
+        return;
+      }
+    } else if (cleanPhone.length !== 10) {
       setError('Please enter a valid 10-digit mobile number.');
       return;
     }
@@ -212,113 +188,168 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
     }
 
     setLoading(true);
-    setTimeout(() => {
-      let users = [];
-      try {
-        users = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
-      } catch {}
+    try {
+      const authRes = await loginWithPassword({
+        ...(isEmailLogin ? { email: rawLogin.toLowerCase() } : { phone: cleanPhone }),
+        password: password.trim(),
+        role: selectedRole.id,
+      });
 
-      if (selectedRole.id === 'parent') {
-        const matchedAccount = users.find((u) => cleanIndianPhone(u.phone) === cleanPhone);
-        if (matchedAccount) {
-          matchedAccount.password = password.trim();
-          localStorage.setItem('lm-registered-accounts', JSON.stringify(users));
-          if (matchedAccount.profile) updateParentProfile(matchedAccount.profile);
-          setActiveRole('parent');
-          showToast(`Welcome back, ${matchedAccount.name || 'Parent'}! Signed in successfully.`, 'success');
-          window.location.hash = (matchedAccount.profile?.subscriptionPlan && matchedAccount.profile?.passRemainingDays > 0) ? 'orders' : 'subscription';
-        } else {
-          const newProfile = {
-            parentName: '',
-            parentPhone: cleanPhone,
-            studentName: '',
-            studentDob: '',
-            studentClass: '',
-            schoolName: '',
-            schoolDistrict: '',
-            schoolCoordinates: null,
-            schoolMapsLink: '',
-            lunchTime: '',
-            subscriptionPlan: null,
-            showOnboardingTour: true,
-            deliveryAddress: '',
-            addressDetails: null,
-            homeCoordinates: null,
-            distanceKm: 0,
-            walletBalance: 0,
-            passRemainingDays: 0,
-            rollNo: null,
-            receptionGate: '',
-          };
-          users.push({ name: '', phone: cleanPhone, password: password.trim(), role: 'parent', profile: newProfile });
-          localStorage.setItem('lm-registered-accounts', JSON.stringify(users));
-          updateParentProfile(newProfile);
-          setActiveRole('parent');
-          showToast(`Welcome to LunchMate! Parent account activated for +91 ${cleanPhone}.`, 'success');
-          window.location.hash = 'subscription';
+      const user = authRes?.user || {};
+      const resolvedRole = String(user.role || selectedRole.id).toLowerCase();
+
+      if (resolvedRole === 'parent') {
+        let baseProfile = {
+          parentName: user.name || '',
+          parentPhone: user.phone || cleanPhone,
+          studentName: user.studentName || '',
+          schoolName: user.schoolName || '',
+          schoolDistrict: user.schoolDistrict || '',
+          lunchTime: user.lunchTime || '12:30 PM',
+          distanceKm: Number(user.distanceKm) || 0,
+          showOnboardingTour: false,
+        };
+
+        const dbPatch = buildSubscriptionPatchFromDb(authRes);
+        if (dbPatch) {
+          baseProfile = { ...baseProfile, ...dbPatch };
         }
-        finishAuthRedirect();
-        setLoading(false);
-        return;
+
+        loginWithSession({
+          token: authRes.token,
+          user,
+          subscription: authRes.subscription,
+          profile: baseProfile,
+          targetRole: 'parent',
+        });
+
+        try {
+          const dbRes = await syncParentAccountWithDb(baseProfile);
+          if (dbRes && !dbRes.skipped) {
+            const freshPatch = buildSubscriptionPatchFromDb(dbRes);
+            if (freshPatch) {
+              baseProfile = { ...baseProfile, ...freshPatch };
+              updateParentProfile(freshPatch);
+            }
+            if (freshPatch?.isSubscriptionPaid && freshPatch?.passRemainingDays > 0) {
+              window.location.hash = 'orders';
+            } else if (dbRes?.pendingCharge) {
+              window.location.hash = 'payments';
+            } else {
+              window.location.hash = 'subscription';
+            }
+          } else if (baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0) {
+            window.location.hash = 'orders';
+          } else {
+            window.location.hash = 'subscription';
+          }
+        } catch {
+          window.location.hash =
+            baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0 ? 'orders' : 'subscription';
+        }
+
+        showToast(`Welcome back, ${user.name || 'Parent'}! Signed in successfully.`, 'success');
+      } else {
+        loginWithSession({
+          token: authRes.token,
+          user,
+          targetRole: resolvedRole,
+        });
+        showToast(
+          `Welcome back to ${selectedRole.portalTitle}! Signed in as ${user.name || selectedRole.label}.`,
+          'success'
+        );
       }
 
-      const creds = selectedRole.credentials;
-      const matchedAccount = users.find((u) => cleanIndianPhone(u.phone) === cleanPhone && u.password === password.trim());
-      if ((creds.phone && cleanPhone === creds.phone && password.trim() === creds.password) || matchedAccount || (cleanPhone.length === 10 && password.length >= 4)) {
-        setActiveRole(selectedRole.id);
-        showToast(`Welcome back to ${selectedRole.portalTitle}! Signed in as ${selectedRole.label}.`, 'success');
-        finishAuthRedirect();
+      finishAuthRedirect();
+    } catch (err) {
+      if (isBackendUnavailableError(err)) {
+        setError('Authentication server is currently unreachable. Please check your connection and try again.');
       } else {
-        setError('Invalid phone or password. Use demo credentials or create an account via Sign Up!');
+        setError(err?.message || 'Invalid phone number or password.');
       }
+    } finally {
       setLoading(false);
-    }, 500);
+    }
   };
 
-  const handleSignUp = (e) => {
+  const handleSignUp = async (e) => {
     e.preventDefault();
     setError('');
+    if (selectedRole.id === 'admin') {
+      return setError('Admin accounts cannot self-register. Please use Sign In with provisioned credentials.');
+    }
+
     const cleanPhone = cleanIndianPhone(phone);
     if (!name.trim()) return setError('Please enter your full name.');
-    if (!isValidIndianMobile(cleanPhone)) return setError('Please enter a valid 10-digit Indian mobile number (starts with 6–9).');
-    if (verifiedPhone !== cleanPhone) return setError('Please verify your mobile number with OTP before creating an account.');
+    if (!isValidIndianMobile(cleanPhone)) {
+      return setError('Please enter a valid 10-digit Indian mobile number (starts with 6–9).');
+    }
+    if (verifiedPhone !== cleanPhone || !otpVerificationToken) {
+      return setError('Please verify your mobile number with OTP before creating an account.');
+    }
+    if (!signupTermsAccepted) {
+      return setError('Please read and accept the LunchMate Terms & Safety Conditions before signing up.');
+    }
+
+    let finalPassword = password.trim();
     if (!pendingGoogleAuth) {
       const passwordCheck = validateSignupPassword(password, confirmPassword);
       if (!passwordCheck.valid) return setError(passwordCheck.error);
+    } else {
+      finalPassword = `GAuth#${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
     }
 
     let newProfile = null;
     if (selectedRole.id === 'parent') {
       const effectiveStudentName = studentName.trim();
-      if (!effectiveStudentName) return setError('Please enter your child\'s first name to complete enrollment.');
+      if (!effectiveStudentName) return setError("Please enter your child's first name to complete enrollment.");
       const effectiveInitial = studentInitial.trim() ? studentInitial.trim().toUpperCase() : '';
       const fullStudentName = effectiveInitial ? `${effectiveStudentName} ${effectiveInitial}` : effectiveStudentName;
       const finalGrade = selectedGrade.trim();
-      const finalSection = selectedSection === 'Other / Custom' ? customSection.trim().toUpperCase() : selectedSection.trim();
-      const fullClass = finalGrade && finalSection ? `${finalGrade}-${finalSection}` : (finalGrade || finalSection);
+      const finalSection =
+        selectedSection === 'Other / Custom' ? customSection.trim().toUpperCase() : selectedSection.trim();
+      const fullClass = finalGrade && finalSection ? `${finalGrade}-${finalSection}` : finalGrade || finalSection;
       const effectiveSchool = schoolName.trim();
-      if (!effectiveSchool) return setError('Please select or enter your child\'s school before signing up.');
+      if (!effectiveSchool) return setError("Please select or enter your child's school before signing up.");
 
       const effectiveStreet = homeStreet.trim();
       const effectiveVillage = homeVillage.trim() || detectedLocality;
       const effectiveCity = homeCity.trim();
       const effectivePincode = homePincode.trim();
-      const formattedAddress = [[effectiveStreet, effectiveVillage, effectiveCity].filter(Boolean).join(', '), effectivePincode].filter(Boolean).join(' - ');
-      const finalSchoolCoords = schoolCoords || getSchoolCoordinates(effectiveSchool, schoolDistrict);
-      const calculatedDistance = (homeCoords?.lat && homeCoords?.lng && finalSchoolCoords?.lat && finalSchoolCoords?.lng)
-        ? calculateHaversineRoadDistance(homeCoords.lat, homeCoords.lng, finalSchoolCoords.lat, finalSchoolCoords.lng)
-        : 0;
-      const finalSchoolMapsLink = schoolMapsLink || finalSchoolCoords?.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(effectiveSchool + ', ' + schoolDistrict + ', Tamil Nadu')}`;
+      const formattedAddress = [
+        [effectiveStreet, effectiveVillage, effectiveCity].filter(Boolean).join(', '),
+        effectivePincode,
+      ]
+        .filter(Boolean)
+        .join(' - ');
+
+      const resolvedSchool = resolveSchoolMeta(effectiveSchool, schoolDistrict);
+      const finalSchoolCoords = schoolCoords || (resolvedSchool ? { lat: resolvedSchool.lat, lng: resolvedSchool.lng } : null);
+      const calculatedDistance =
+        homeCoords?.lat && homeCoords?.lng && finalSchoolCoords?.lat && finalSchoolCoords?.lng
+          ? calculateHaversineRoadDistance(
+              homeCoords.lat,
+              homeCoords.lng,
+              finalSchoolCoords.lat,
+              finalSchoolCoords.lng
+            )
+          : 0;
+      const finalSchoolMapsLink =
+        schoolMapsLink ||
+        buildGoogleMapsPlaceUrl(finalSchoolCoords, `${effectiveSchool}, ${schoolDistrict}, Tamil Nadu`);
 
       newProfile = {
         parentName: name.trim(),
         parentPhone: cleanPhone,
-        ...(pendingGoogleAuth ? {
-          parentEmail: pendingGoogleAuth.email || '',
-          photoURL: pendingGoogleAuth.photoURL || '',
-          firebaseUid: pendingGoogleAuth.uid || '',
-          authProvider: 'google',
-        } : {}),
+        ...(pendingGoogleAuth
+          ? {
+              parentEmail: pendingGoogleAuth.email || '',
+              photoURL: pendingGoogleAuth.photoURL || '',
+              firebaseUid: pendingGoogleAuth.uid || '',
+              authProvider: 'google',
+            }
+          : {}),
         studentName: fullStudentName,
         studentDob: studentDob.trim(),
         studentClass: fullClass,
@@ -349,62 +380,93 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
         rollNo: null,
         receptionGate: 'School Gate / Security Desk',
       };
-
-      updateParentProfile(newProfile);
-
-      if (typeof submitCustomSchool === 'function') {
-        submitCustomSchool({
-          name: effectiveSchool,
-          district: schoolDistrict,
-          mapsLink: finalSchoolMapsLink,
-          lat: finalSchoolCoords?.lat,
-          lng: finalSchoolCoords?.lng,
-          parentName: name.trim(),
-          studentName: effectiveStudentName,
-          studentClass: fullClass,
-        });
-      }
     }
 
-    try {
-      const existing = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
-      const updated = [
-        ...existing.filter((u) => {
-          if (cleanIndianPhone(u.phone) === cleanPhone) return false;
-          if (pendingGoogleAuth?.email && u.email && u.email.toLowerCase() === pendingGoogleAuth.email.toLowerCase()) return false;
-          if (pendingGoogleAuth?.uid && u.firebaseUid === pendingGoogleAuth.uid) return false;
-          return true;
-        }),
-        {
-          name: name.trim(),
-          phone: cleanPhone,
-          ...(pendingGoogleAuth ? {
-            email: pendingGoogleAuth.email || '',
-            photoURL: pendingGoogleAuth.photoURL || '',
-            firebaseUid: pendingGoogleAuth.uid || '',
-            authProvider: 'google',
-          } : {
-            password: password.trim(),
-            authProvider: 'password',
-          }),
-          role: selectedRole.id,
-          mobileVerified: true,
-          otpVerificationToken,
-          profile: newProfile,
-        },
-      ];
-      localStorage.setItem('lm-registered-accounts', JSON.stringify(updated));
-    } catch {}
-
     setLoading(true);
-    setTimeout(() => {
-      if (selectedRole.id === 'parent') window.location.hash = 'subscription';
-      setActiveRole(selectedRole.id);
+    try {
+      const regRes = await registerAccount({
+        name: name.trim(),
+        phone: cleanPhone,
+        password: finalPassword,
+        role: selectedRole.id.toUpperCase(),
+        otpVerificationToken,
+        ...(newProfile
+          ? {
+              studentName: newProfile.studentName,
+              schoolName: newProfile.schoolName,
+              schoolDistrict: newProfile.schoolDistrict,
+              lunchTime: newProfile.lunchTime,
+              distanceKm: newProfile.distanceKm,
+              siblingParentPhone: siblingParentPhone || undefined,
+            }
+          : {
+              vehicleModel: driverVehicle.trim() || undefined,
+              licenseNumber: driverLicense.trim() || undefined,
+            }),
+      });
+
+      // Persist ONLY non-sensitive identity metadata locally (zero plaintext passwords)
+      try {
+        const existing = JSON.parse(localStorage.getItem('lm-registered-accounts') || '[]');
+        const updated = [
+          ...existing.filter((u) => cleanIndianPhone(u.phone) !== cleanPhone),
+          {
+            name: name.trim(),
+            phone: cleanPhone,
+            role: selectedRole.id,
+            mobileVerified: true,
+            ...(pendingGoogleAuth
+              ? {
+                  email: pendingGoogleAuth.email || '',
+                  photoURL: pendingGoogleAuth.photoURL || '',
+                  firebaseUid: pendingGoogleAuth.uid || '',
+                  authProvider: 'google',
+                }
+              : { authProvider: 'password' }),
+          },
+        ];
+        localStorage.setItem('lm-registered-accounts', JSON.stringify(updated));
+      } catch {}
+
+      if (selectedRole.id === 'parent' && newProfile) {
+        if (isCustomSchool && typeof submitCustomSchool === 'function') {
+          submitCustomSchool({
+            name: newProfile.schoolName,
+            district: newProfile.schoolDistrict,
+            mapsLink: newProfile.schoolMapsLink,
+            lat: newProfile.schoolCoordinates?.lat,
+            lng: newProfile.schoolCoordinates?.lng,
+            parentName: newProfile.parentName,
+            studentName: newProfile.studentName,
+            studentClass: newProfile.studentClass,
+          });
+        }
+        window.location.hash = 'subscription';
+      }
+
+      loginWithSession({
+        token: regRes.token,
+        user: regRes.user,
+        subscription: regRes.subscription,
+        profile: newProfile,
+        targetRole: selectedRole.id,
+      });
+
       setPendingGoogleAuth(null);
-      showToast(`Welcome, ${name.trim()}! Enrolled ${studentName ? studentName.trim() : 'for LunchMate'} at ${schoolName || 'our service'}.`, 'success');
+      showToast(
+        `Welcome, ${name.trim()}! Enrolled ${studentName ? studentName.trim() : 'for LunchMate'} at ${schoolName || 'our service'}.`,
+        'success'
+      );
       finishAuthRedirect();
+    } catch (err) {
+      if (isBackendUnavailableError(err)) {
+        setError('Registration server is currently unreachable. Please check your connection and retry.');
+      } else {
+        setError(err?.message || 'Could not complete registration. Please check your details and retry.');
+      }
+    } finally {
       setLoading(false);
-    }, 700);
+    }
   };
 
   const handleSocialAuth = async () => {
@@ -641,8 +703,6 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                 <PasswordFieldsSection
                   authMode={authMode}
                   pendingGoogleAuth={pendingGoogleAuth}
-                  selectedRole={selectedRole}
-                  role={role}
                   error={error}
                   password={password}
                   setPassword={setPassword}
@@ -654,9 +714,6 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                   setShowConfirmPassword={setShowConfirmPassword}
                   showForgotHelp={showForgotHelp}
                   setShowForgotHelp={setShowForgotHelp}
-                  fillDemoCreds={fillDemoCreds}
-                  savedAccounts={savedAccounts}
-                  setPhone={setPhone}
                 />
               </div>
             )}
@@ -665,7 +722,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               <div>
                 <div className="lm-auth-label-pill">
                   <span className="lm-auth-label-text">
-                    {authMode === 'signin' ? 'Registered Mobile Number' : 'Mobile Number'}
+                    {authMode === 'signin' ? 'Registered Mobile / Email' : 'Mobile Number'}
                   </span>
                 </div>
                 <div style={{ position: 'relative' }}>
@@ -683,20 +740,23 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                     borderRadius: 6,
                     zIndex: 1,
                   }}>
-                    +91
+                    {authMode === 'signin' && /[a-zA-Z@.]/.test(phone) ? 'ID' : '+91'}
                   </span>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => {
-                      const nextPhone = cleanIndianPhone(e.target.value);
+                      const rawVal = e.target.value;
+                      const nextPhone = authMode === 'signin' && /[a-zA-Z@.]/.test(rawVal)
+                        ? rawVal.replace(/\s+/g, '')
+                        : cleanIndianPhone(rawVal);
                       setPhone(nextPhone);
                       if (verifiedPhone && nextPhone !== verifiedPhone) {
                         setVerifiedPhone('');
                         setOtpVerificationToken('');
                       }
                     }}
-                    placeholder={selectedRole.id === 'parent' ? 'Enter 10-digit mobile number' : (role.credentials.phone || 'Enter mobile number')}
+                    placeholder={authMode === 'signin' ? 'Enter 10-digit mobile number or email' : 'Enter 10-digit mobile number'}
                     required
                     className="lm-auth-input"
                     style={{
@@ -730,8 +790,6 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                 <PasswordFieldsSection
                   authMode={authMode}
                   pendingGoogleAuth={pendingGoogleAuth}
-                  selectedRole={selectedRole}
-                  role={role}
                   error={error}
                   password={password}
                   setPassword={setPassword}
@@ -743,13 +801,59 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                   setShowConfirmPassword={setShowConfirmPassword}
                   showForgotHelp={showForgotHelp}
                   setShowForgotHelp={setShowForgotHelp}
-                  fillDemoCreds={fillDemoCreds}
-                  savedAccounts={savedAccounts}
-                  setPhone={setPhone}
                 />
               )}
             </div>
           </div>
+
+          {selectedRole.id === 'driver' && authMode === 'signup' && (
+            <div style={{
+              background: 'rgba(13, 148, 136, 0.08)',
+              border: '1.5px solid rgba(13, 148, 136, 0.3)',
+              borderRadius: 14,
+              padding: 14,
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: 12,
+            }}>
+              <div>
+                <label className="lm-auth-field-label">Two-Wheeler / Vehicle Model</label>
+                <input
+                  type="text"
+                  value={driverVehicle}
+                  onChange={(e) => setDriverVehicle(e.target.value)}
+                  placeholder="e.g. Honda Activa 6G (TN-07-XX-1234)"
+                  className="lm-auth-compact-input"
+                  style={{ padding: '0 12px' }}
+                />
+              </div>
+              <div>
+                <label className="lm-auth-field-label">Driving License Number</label>
+                <input
+                  type="text"
+                  value={driverLicense}
+                  onChange={(e) => setDriverLicense(e.target.value.toUpperCase())}
+                  placeholder="e.g. TN072021004921"
+                  className="lm-auth-compact-input"
+                  style={{ padding: '0 12px' }}
+                />
+              </div>
+            </div>
+          )}
+
+          {selectedRole.id === 'admin' && authMode === 'signup' && (
+            <div style={{
+              background: 'rgba(217, 119, 6, 0.14)',
+              border: '1px solid rgba(217, 119, 6, 0.4)',
+              borderRadius: 12,
+              padding: '10px 14px',
+              color: '#FCD34D',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+            }}>
+              Admin accounts are provisioned by LunchMate Security Operations. Switch to Sign In to access the Master Panel.
+            </div>
+          )}
 
           {selectedRole.id === 'parent' && authMode === 'signup' && (
             <ParentEnrollmentFields
@@ -773,6 +877,7 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               schoolMapsLink={schoolMapsLink}
               setSchoolMapsLink={setSchoolMapsLink}
               setSchoolCoords={setSchoolCoords}
+              setIsCustomSchool={setIsCustomSchool}
               lunchTime={lunchTime}
               setLunchTime={setLunchTime}
               gpsStatus={gpsStatus}
@@ -788,11 +893,23 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               setHomeCity={setHomeCity}
               homePincode={homePincode}
               setHomePincode={setHomePincode}
+              siblingParentPhone={siblingParentPhone}
+              setSiblingParentPhone={setSiblingParentPhone}
+            />
+          )}
+
+          {authMode === 'signup' && (
+            <SignupTermsSection
+              roleId={selectedRole.id}
+              accepted={signupTermsAccepted}
+              setAccepted={setSignupTermsAccepted}
+              showModal={showTermsModal}
+              setShowModal={setShowTermsModal}
             />
           )}
 
           {error && (
-            <div style={{
+            <div role="alert" style={{
               background: 'rgba(239,68,68,0.2)',
               border: '1px solid rgba(239,68,68,0.35)',
               borderRadius: 12,
@@ -808,52 +925,9 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
             </div>
           )}
 
-          {authMode === 'signin' && role.id !== 'parent' && (
-            <div
-              onClick={fillDemoCreds}
-              style={{
-                background: role.bg,
-                border: `1.5px dashed ${role.border}`,
-                backdropFilter: 'blur(12px)',
-                WebkitBackdropFilter: 'blur(12px)',
-                borderRadius: 14,
-                padding: '11px 16px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                transition: 'all 0.2s ease',
-              }}
-              title="Click to auto-fill valid login credentials"
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ color: role.color, fontWeight: 900, fontSize: '0.74rem', textTransform: 'uppercase' }}>
-                  Demo Creds:
-                </span>
-                <span style={{ color: '#FEFEFE', fontSize: '0.82rem', fontFamily: 'monospace', fontWeight: 800 }}>
-                  {role.credentials.phone} • {role.credentials.password}
-                </span>
-              </div>
-              <span style={{
-                background: role.gradient,
-                color: '#FFFFFF',
-                fontSize: '0.72rem',
-                fontWeight: 800,
-                padding: '5px 12px',
-                borderRadius: 8,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                boxShadow: `0 4px 12px ${role.glow}`,
-              }}>
-                <Sparkles size={11} /> Auto Fill
-              </span>
-            </div>
-          )}
-
           <button
             type="submit"
-            disabled={loading || socialLoading !== null}
+            disabled={loading || socialLoading !== null || (selectedRole.id === 'admin' && authMode === 'signup')}
             style={{
               width: '100%',
               background: loading ? 'rgba(255,255,255,0.2)' : role.gradient,
@@ -934,6 +1008,69 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
                   </>
                 )}
               </button>
+
+              {import.meta.env.DEV && authMode === 'signin' && (
+                <div style={{
+                  marginTop: 6,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'rgba(13,148,136,0.12)',
+                  border: '1px dashed rgba(45,212,191,0.45)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#2DD4BF', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Quick Test Credentials (Pass: test@123)
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parentRole = ROLES.find((r) => r.id === 'parent');
+                        if (parentRole) handleRoleSelect(parentRole);
+                        setPhone('parenttest@gmail.com');
+                        setPassword('test@123');
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        border: '1px solid rgba(249,115,22,0.5)',
+                        background: 'rgba(249,115,22,0.16)',
+                        color: '#FDBA74',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Parent: parenttest@gmail.com
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const driverRole = ROLES.find((r) => r.id === 'driver');
+                        if (driverRole) handleRoleSelect(driverRole);
+                        setPhone('drivertest@gmail.com');
+                        setPassword('test@123');
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        border: '1px solid rgba(13,148,136,0.5)',
+                        background: 'rgba(13,148,136,0.16)',
+                        color: '#5EEAD4',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Driver: drivertest@gmail.com
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div style={{
                 display: 'flex',

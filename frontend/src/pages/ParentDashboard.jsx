@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppState } from '../context/AppStateContext';
+import { ORDER_STATUSES, normalizeOrderStatus } from '../utils/deliveryConstants';
 import { HolidayPauseModal } from '../components/HolidayPauseModal';
 import { ParentReportsTab } from '../components/ParentReportsTab';
 import { OnboardingTourModal } from '../components/OnboardingTourModal';
@@ -15,12 +16,23 @@ import {
   calculateHaversineRoadDistance,
 } from '../components/parent/parentConstants';
 import { ParentHeroSection } from '../components/parent/ParentHeroSection';
+import { AuroraBackdrop } from '../components/ui/GoldenHourGlass';
 import { ParentOrdersTab } from '../components/parent/ParentOrdersTab';
 import { ParentEmergencyTab } from '../components/parent/ParentEmergencyTab';
 import { ParentSubscriptionTab } from '../components/parent/ParentSubscriptionTab';
 import { ParentDetailsTab } from '../components/parent/ParentDetailsTab';
+import { ParentPaymentsTab } from '../components/parent/ParentPaymentsTab';
 import { ParentAddressChangeModal } from '../components/parent/ParentAddressChangeModal';
 import { ParentSchoolEditModal } from '../components/parent/ParentSchoolEditModal';
+import {
+  syncParentAccountWithDb,
+  fetchYoupiStatusFromDb,
+  createYoupiEscrowCharge,
+  verifyYoupiUtrPayment,
+  cancelYoupiEscrowCharge,
+  syncWalletActionWithDb,
+  buildSubscriptionPatchFromDb,
+} from '../services/paymentService';
 
 export {
   PLANS_CATALOG,
@@ -61,29 +73,48 @@ export const ParentDashboard = () => {
     openLogin,
     orders,
     createOrder,
+    markFoodReady,
     updateOrderStatus,
     showToast,
     parentProfile,
     updateParentProfile,
     submitCustomSchool,
+    activateSubscription,
+    submitDailyDriverRating,
+    applyHolidayLeave,
+    cancelHolidayLeave,
+    holidayLeaves,
+    isFoodReadyWithinCutoff,
+    historyLogs: contextHistoryLogs,
+    appendHistoryLog,
   } = useAppState();
+
+  const STATUS = ORDER_STATUSES;
+  const normStatus = normalizeOrderStatus;
 
   const remainingDays = parentProfile?.passRemainingDays ?? 0;
   const activePlanName = parentProfile?.subscriptionPlan || '';
-  const hasActiveSubscription = !!activePlanName && activePlanName !== 'None' && remainingDays > 0;
+  const isSubscriptionPaid = Boolean(parentProfile?.isSubscriptionPaid) && parentProfile?.subscriptionStatus === 'ACTIVE';
+  const hasActiveSubscription = isSubscriptionPaid && !!activePlanName && activePlanName !== 'None' && remainingDays > 0;
   const isRenewalWindow = hasActiveSubscription && remainingDays <= 7;
 
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const hash = window.location.hash.replace('#', '');
-      if (['orders', 'emergency', 'subscription', 'reports', 'parent-details'].includes(hash)) {
+      if (['orders', 'emergency', 'subscription', 'payments', 'reports', 'parent-details'].includes(hash)) {
         return hash;
       }
     }
     return hasActiveSubscription ? 'orders' : 'subscription';
   });
-  const [showTour, setShowTour] = useState(() => !hasActiveSubscription || !!parentProfile?.showOnboardingTour);
+  const [showTour, setShowTour] = useState(() => Boolean(parentProfile?.showOnboardingTour) && !hasActiveSubscription);
   const [paymentPlanModal, setPaymentPlanModal] = useState(null);
+  const [pendingCharge, setPendingCharge] = useState(null);
+  const [selectedCheckoutPlan, setSelectedCheckoutPlan] = useState(null);
+  const [dbTransactions, setDbTransactions] = useState([]);
+  const [dbSyncState, setDbSyncState] = useState('idle');
+  const [dbSyncError, setDbSyncError] = useState('');
+  const [isCreatingCharge, setIsCreatingCharge] = useState(false);
   const [showSimSandbox, setShowSimSandbox] = useState(false);
   const [, setIsSubPaused] = useState(false);
   const [, setIsTrackingActive] = useState(false);
@@ -134,6 +165,33 @@ export const ParentDashboard = () => {
     loadDistrictSchools(parentProfile?.schoolDistrict || 'Chennai');
   }, [parentProfile?.schoolDistrict]);
 
+  const refreshPaymentStatusFromDb = React.useCallback(async () => {
+    const phone = parentProfile?.parentPhone;
+    if (!phone) return;
+    setDbSyncState('loading');
+    setDbSyncError('');
+    try {
+      let dbRes = await fetchYoupiStatusFromDb(phone);
+      if (dbRes && !dbRes.exists) {
+        dbRes = await syncParentAccountWithDb(parentProfile);
+      }
+      if (dbRes && !dbRes.skipped) {
+        const patch = buildSubscriptionPatchFromDb(dbRes);
+        if (patch) updateParentProfile(patch);
+        setPendingCharge(dbRes.pendingCharge || null);
+        setDbTransactions(Array.isArray(dbRes.transactions) ? dbRes.transactions : []);
+        setDbSyncState('synced');
+      }
+    } catch (err) {
+      setDbSyncState('error');
+      setDbSyncError(err?.message || 'Database sync unavailable. Paid status requires live PostgreSQL verification.');
+    }
+  }, [parentProfile?.parentPhone]);
+
+  useEffect(() => {
+    refreshPaymentStatusFromDb();
+  }, [refreshPaymentStatusFromDb]);
+
   useEffect(() => {
     if (!showHolidayModal) return undefined;
     const prevOverflow = document.body.style.overflow;
@@ -150,15 +208,36 @@ export const ParentDashboard = () => {
     if (holidayPauseConfig.enabled) {
       setHolidayPauseConfig((prev) => ({ ...prev, enabled: false }));
       setIsSubPaused(false);
+      if (typeof cancelHolidayLeave === 'function') cancelHolidayLeave();
       showToast('Holiday Pause Deactivated. Daily deliveries resumed.', 'success');
     } else {
       setShowHolidayModal(true);
     }
   };
 
-  const handleConfirmHolidayPause = (preset) => {
+  const handleConfirmHolidayPause = async (preset) => {
     const dailyRate = parentProfile?.dailyRate || 50;
     const refundCredit = preset.days * dailyRate;
+
+    if (typeof applyHolidayLeave === 'function') {
+      const tomorrowDate = new Date();
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const ymd = (d) => d.toISOString().split('T')[0];
+      const leaveRes = applyHolidayLeave({
+        presetId: preset.id,
+        holidayName: preset.name,
+        startDate: preset.startDate || ymd(tomorrowDate),
+        endDate: preset.endDate || ymd(tomorrowDate),
+        days: preset.days,
+        dates: preset.dates,
+        resumes: preset.resumes,
+        termsAccepted: true,
+      });
+      if (leaveRes && leaveRes.success === false) return;
+    } else {
+      updateParentProfile({ walletBalance: (parentProfile?.walletBalance || 0) + refundCredit });
+    }
+
     setHolidayPauseConfig({
       enabled: true,
       selectedPresetId: preset.id,
@@ -169,18 +248,31 @@ export const ParentDashboard = () => {
     });
     setIsSubPaused(true);
     setShowHolidayModal(false);
-    updateParentProfile({ walletBalance: (parentProfile?.walletBalance || 0) + refundCredit });
-    setHistoryLogs((prev) => [
-      {
-        date: `Today (${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`,
-        id: `HOL-${Date.now().toString().slice(-4)}`,
-        driver: `Holiday Auto-Pause (${preset.name})`,
-        time: 'Immediate',
-        status: `Wallet Credited (+₹${refundCredit}.00)`,
-        amount: `${preset.name} active (${preset.dates}). ${preset.days} deliveries paused. ₹${refundCredit} credited to Wallet Rollover. Resumes ${preset.resumes}.`,
-      },
-      ...prev,
-    ]);
+
+    if (parentProfile?.parentPhone && hasActiveSubscription) {
+      syncWalletActionWithDb({
+        parentPhone: parentProfile.parentPhone,
+        action: 'HOLIDAY_PAUSE',
+        days: preset.days,
+        reason: preset.name,
+      })
+        .then((res) => {
+          const patch = buildSubscriptionPatchFromDb(res);
+          if (patch) updateParentProfile(patch);
+          if (Array.isArray(res?.transactions)) setDbTransactions(res.transactions);
+        })
+        .catch(() => {});
+    }
+    const logEntry = {
+      date: `Today (${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`,
+      id: `HOL-${Date.now().toString().slice(-4)}`,
+      driver: `Holiday Auto-Pause (${preset.name})`,
+      time: 'Immediate',
+      status: `Wallet Credited (+₹${refundCredit}.00)`,
+      amount: `${preset.name} active (${preset.dates}). ${preset.days} deliveries paused. ₹${refundCredit} credited to Wallet Rollover. Resumes ${preset.resumes}.`,
+    };
+    setHistoryLogs((prev) => [logEntry, ...prev]);
+    if (typeof appendHistoryLog === 'function') appendHistoryLog(logEntry);
     showToast(`${preset.name} Paused. ${preset.days} deliveries saved (+₹${refundCredit} credited to wallet).`, 'success');
   };
 
@@ -195,6 +287,8 @@ export const ParentDashboard = () => {
       id: 'custom',
       name: 'Custom Holiday',
       days,
+      startDate: customStartDate,
+      endDate: customEndDate,
       dates: `${fmt(startObj)} – ${fmt(endObj)}`,
       resumes: fmt(resumeObj),
     });
@@ -273,54 +367,167 @@ export const ParentDashboard = () => {
     };
   };
 
-  const handlePaymentSuccess = ({ plan, breakdown, txnId }) => {
-    const isRenewal = isRenewalWindow;
-    const newTotalDays = isRenewal ? (remainingDays + plan.days) : plan.days;
-    const actionType = isRenewal ? 'Renewed' : 'Activated';
-    const remainingWallet = Math.max(0, (parentProfile?.walletBalance || 0) - breakdown.walletCreditUsed);
+  const handleSelectPlanForPayment = async (plan, breakdown) => {
+    if (!parentProfile?.parentPhone) {
+      showToast('Please sign in or complete mobile enrollment before proceeding to YouPI payments.', 'error');
+      openLogin('parent');
+      return;
+    }
 
-    updateParentProfile({
-      subscriptionPlan: plan.name,
-      isSubscriptionPaid: true,
-      subscriptionStatus: 'active',
-      subscriptionPaidAt: new Date().toISOString(),
-      distanceKm: breakdown?.totalDistance || selectedDistance,
-      dailyRate: breakdown.effectiveDailyRate,
-      passRemainingDays: newTotalDays,
-      walletBalance: remainingWallet,
-      hasUsedTrial: true,
-      showOnboardingTour: false,
+    setIsCreatingCharge(true);
+    setDbSyncError('');
+    try {
+      const res = await createYoupiEscrowCharge({
+        parentPhone: parentProfile.parentPhone,
+        parentName: parentProfile.parentName,
+        studentName: parentProfile.studentName,
+        schoolName: parentProfile.schoolName,
+        schoolDistrict: parentProfile.schoolDistrict,
+        lunchTime: parentProfile.lunchTime,
+        distanceKm: breakdown?.totalDistance || selectedDistance || parentProfile.distanceKm || 3.0,
+        plan,
+        termsAccepted: true,
+      });
+
+      const patch = buildSubscriptionPatchFromDb(res);
+      if (patch) updateParentProfile({ ...patch, showOnboardingTour: false });
+      setShowTour(false);
+      setPendingCharge(res.charge || null);
+      setSelectedCheckoutPlan({ plan, breakdown: res.breakdown || breakdown });
+      setDbTransactions(Array.isArray(res.transactions) ? res.transactions : []);
+      setDbSyncState('synced');
+      setActiveTab('payments');
+      showToast(`Selected ${plan.name}. Pay ₹${res.amount} into LunchMate Escrow Wallet via YouPI to start.`, 'info');
+    } catch (err) {
+      setDbSyncState('error');
+      setDbSyncError(err?.message || 'Unable to create YouPI payment session in database.');
+      showToast(err?.message || 'Could not initialize YouPI payment order in database.', 'error');
+    } finally {
+      setIsCreatingCharge(false);
+    }
+  };
+
+  const handleVerifyYoupiPayment = async ({ txnId, utrNumber, amount }) => {
+    const res = await verifyYoupiUtrPayment({
+      parentPhone: parentProfile?.parentPhone,
+      txnId,
+      utrNumber,
+      amount,
     });
+
+    const patch = buildSubscriptionPatchFromDb(res);
+    if (patch) {
+      updateParentProfile({
+        ...patch,
+        distanceKm: res?.subscription?.distanceKm || selectedDistance || parentProfile?.distanceKm || 3.0,
+        showOnboardingTour: false,
+      });
+    }
+    setPendingCharge(null);
+    setSelectedCheckoutPlan(null);
+    setDbTransactions(Array.isArray(res.transactions) ? res.transactions : []);
+    setDbSyncState('synced');
+    setDbSyncError('');
+
+    const verifiedPlanName = res?.subscription?.subscriptionPlan || selectedCheckoutPlan?.plan?.name || 'Lunch Pass';
+    const paidAmount = res?.data?.amount ?? amount ?? 0;
+    const walletUsed = res?.data?.walletUsed ?? 0;
+    const planDays = res?.subscription?.planDays || selectedCheckoutPlan?.plan?.days || 20;
+
+    if (typeof activateSubscription === 'function') {
+      activateSubscription({
+        plan: selectedCheckoutPlan?.plan || {
+          id: res?.subscription?.selectedPlanId || 'monthly',
+          name: verifiedPlanName,
+          days: planDays,
+        },
+        breakdown: selectedCheckoutPlan?.breakdown || {
+          totalDistance: res?.subscription?.distanceKm || selectedDistance || 3.0,
+          effectiveDailyRate: res?.subscription?.dailyRate || 42,
+        },
+        txnId: res?.data?.txnId || txnId,
+        utrNumber: res?.data?.utrNumber || utrNumber || 'WALLET',
+        termsAcceptedAt: new Date().toISOString(),
+      });
+    }
 
     setHistoryLogs((prev) => [
       {
         date: `Today (${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`,
-        id: txnId || `PAY-${Date.now().toString().slice(-6)}`,
-        driver: `${plan.name} (${actionType})`,
+        id: res?.data?.txnId || txnId,
+        driver: `${verifiedPlanName} (Verified)`,
         time: 'Just now',
-        status: `Pass ${actionType} (RBI Escrow Verified)`,
-        amount: breakdown.walletCreditUsed > 0
-          ? `Gross ₹${breakdown.grossTotal} - ₹${breakdown.walletCreditUsed} Wallet Rollover = Paid ₹${breakdown.finalPayable} via UPI`
-          : `Paid ₹${breakdown.finalPayable} via UPI for ${plan.days} School Days`,
+        status: 'Pass Activated (Waiting for Driver Confirmation)',
+        amount: walletUsed > 0
+          ? `Gross ₹${paidAmount + walletUsed} - ₹${walletUsed} Wallet Rollover = Paid ₹${paidAmount} via YouPI (UTR ${res?.data?.utrNumber || 'WALLET'})`
+          : `Paid ₹${paidAmount} via YouPI (UTR ${res?.data?.utrNumber || 'WALLET'}) for ${planDays} School Days`,
       },
       ...prev,
     ]);
-    setPaymentPlanModal(null);
-    setActiveTab('orders');
-    showToast(`✓ Payment Verified! ${plan.name} is now Paid & Active. Delivery schedule activated for ${parentProfile?.studentName || 'your child'}!`, 'success');
+    showToast(`✓ Payment Verified in DB! ${verifiedPlanName} active — Waiting for verified driver confirmation.`, 'success');
   };
 
-  const handleSimulateDelivery = () => {
-    if (remainingDays <= 0) {
-      return showToast('No remaining pass deliveries to simulate. Please activate or renew your pass.', 'error');
+  const handleCancelPendingPayment = async (txnId) => {
+    try {
+      const res = await cancelYoupiEscrowCharge({
+        parentPhone: parentProfile?.parentPhone,
+        txnId,
+      });
+      if (res) {
+        const patch = buildSubscriptionPatchFromDb(res);
+        if (patch) updateParentProfile(patch);
+        setDbTransactions(Array.isArray(res.transactions) ? res.transactions : []);
+      }
+      setPendingCharge(null);
+      setSelectedCheckoutPlan(null);
+      setActiveTab('subscription');
+      showToast('Payment session cancelled. Subscription remains unpaid.', 'info');
+    } catch (err) {
+      showToast(err?.message || 'Unable to cancel pending payment.', 'error');
+    }
+  };
+
+  const handlePaymentSuccess = ({ plan, breakdown, txnId, utrNumber, termsAcceptedAt, dbResponse }) => {
+    if (dbResponse?.isPaid || dbResponse?.verified) {
+      const patch = buildSubscriptionPatchFromDb(dbResponse);
+      if (patch) updateParentProfile({ ...patch, showOnboardingTour: false });
+      if (typeof activateSubscription === 'function') {
+        activateSubscription({ plan, breakdown, txnId, utrNumber, termsAcceptedAt });
+      }
+      setPendingCharge(null);
+      setSelectedCheckoutPlan(null);
+      setDbTransactions(Array.isArray(dbResponse.transactions) ? dbResponse.transactions : []);
+      setPaymentPlanModal(null);
+      setActiveTab('orders');
+      showToast(`✓ Payment Verified! ${plan.name} is active — Waiting for Verified Driver Confirmation.`, 'success');
+      return;
+    }
+    setPaymentPlanModal(null);
+  };
+
+  const handleSimulateDelivery = async () => {
+    if (remainingDays <= 0 || !isSubscriptionPaid) {
+      return showToast('No active paid pass deliveries to simulate. Please activate via YouPI first.', 'error');
     }
     const newDays = remainingDays - 1;
-    updateParentProfile({ passRemainingDays: newDays });
+    updateParentProfile({
+      passRemainingDays: newDays,
+      isSubscriptionPaid: newDays > 0,
+      subscriptionStatus: newDays > 0 ? 'ACTIVE' : 'EXPIRED',
+    });
+    if (parentProfile?.parentPhone) {
+      syncWalletActionWithDb({ parentPhone: parentProfile.parentPhone, action: 'DELIVER_DAY' })
+        .then((res) => {
+          const patch = buildSubscriptionPatchFromDb(res);
+          if (patch) updateParentProfile(patch);
+        })
+        .catch(() => {});
+    }
     setHistoryLogs((prev) => [
       {
         date: `Today (${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`,
         id: `LUNCH-${Math.floor(1000 + Math.random() * 9000)}`,
-        driver: 'Ramesh Kumar (Assigned Rider)',
+        driver: `${parentProfile?.assignedDriverName || 'Assigned Verified Rider'}`,
         time: '12:22 PM',
         status: 'Delivered (On-Time)',
         amount: 'Deducted 1 meal from active pass',
@@ -330,11 +537,20 @@ export const ParentDashboard = () => {
     showToast(`🍱 1 School Day Simulated: Lunch delivered on-time! ${newDays} days remaining.`, 'success');
   };
 
-  const handleSimulateAutoPause = () => {
-    if (remainingDays <= 0) return showToast('No active pass days available to pause.', 'error');
+  const handleSimulateAutoPause = async () => {
+    if (remainingDays <= 0 || !isSubscriptionPaid) return showToast('No active paid pass days available to pause.', 'error');
     const newDays = remainingDays - 1;
     const dailyCost = parentProfile?.dailyRate || 50;
     updateParentProfile({ passRemainingDays: newDays, walletBalance: (parentProfile?.walletBalance || 0) + dailyCost });
+    if (parentProfile?.parentPhone) {
+      syncWalletActionWithDb({ parentPhone: parentProfile.parentPhone, action: 'AUTO_PAUSE', days: 1, reason: 'Child Absent Auto-Pause' })
+        .then((res) => {
+          const patch = buildSubscriptionPatchFromDb(res);
+          if (patch) updateParentProfile(patch);
+          if (Array.isArray(res?.transactions)) setDbTransactions(res.transactions);
+        })
+        .catch(() => {});
+    }
     setHistoryLogs((prev) => [
       {
         date: `Today (${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`,
@@ -349,23 +565,48 @@ export const ParentDashboard = () => {
     showToast(`⏸️ Auto-Pause Simulated: Child absent! ₹${dailyCost} credited to your Wallet Rollover (${newDays} days left).`, 'success');
   };
 
-  const handleSimulateRenewalWindow = () => {
+  const handleSimulateRenewalWindow = async () => {
     updateParentProfile({ passRemainingDays: 5 });
+    if (parentProfile?.parentPhone) {
+      syncWalletActionWithDb({ parentPhone: parentProfile.parentPhone, action: 'SIMULATE_RENEWAL_WINDOW' }).catch(() => {});
+    }
     showToast('Simulated: 5 days remaining. Renewal window is now active!', 'info');
   };
 
-  const handleResetToFresh = () => {
-    updateParentProfile({ subscriptionPlan: null, passRemainingDays: 0, walletBalance: 0, hasUsedTrial: false, showOnboardingTour: true });
+  const handleResetToFresh = async () => {
+    updateParentProfile({
+      selectedPlanId: null,
+      subscriptionPlan: null,
+      subscriptionStatus: 'INACTIVE',
+      isSubscriptionPaid: false,
+      passRemainingDays: 0,
+      walletBalance: 0,
+      escrowLockedAmount: 0,
+      hasUsedTrial: false,
+      pendingTxnId: null,
+      lastPaidTxnId: null,
+      lastUtrNumber: null,
+      showOnboardingTour: true,
+    });
+    setPendingCharge(null);
+    setSelectedCheckoutPlan(null);
+    if (parentProfile?.parentPhone) {
+      syncWalletActionWithDb({ parentPhone: parentProfile.parentPhone, action: 'RESET_FRESH' })
+        .then((res) => {
+          if (Array.isArray(res?.transactions)) setDbTransactions(res.transactions);
+        })
+        .catch(() => {});
+    }
     setShowTour(true);
     setActiveTab('subscription');
-    showToast('Reset complete! Experience first-time parent onboarding & pass selection.', 'info');
+    showToast('Reset complete! Database & UI reset to unpaid onboarding state.', 'info');
   };
 
   useEffect(() => {
     const handleHash = () => {
       if (window.location.hash) {
         const hash = window.location.hash.replace('#', '');
-        if (['orders', 'emergency', 'subscription', 'reports', 'parent-details'].includes(hash)) {
+        if (['orders', 'emergency', 'subscription', 'payments', 'reports', 'parent-details'].includes(hash)) {
           setActiveTab(hash);
         }
       }
@@ -394,7 +635,10 @@ export const ParentDashboard = () => {
     if (parentProfile?.parentPhone) return o.parentId === parentProfile.parentPhone || o.parentId === 'PARENT_USER';
     return true;
   };
-  const activeOrder = orders.find((o) => isParentOwnOrder(o) && o.status !== 'Delivered');
+  const activeOrder = orders.find((o) => isParentOwnOrder(o) && normStatus(o.status) !== STATUS.DELIVERED);
+  const pendingRatingOrder = parentProfile?.pendingRatingOrderId
+    ? orders.find((o) => o.id === parentProfile.pendingRatingOrderId)
+    : orders.find((o) => isParentOwnOrder(o) && normStatus(o.status) === STATUS.DELIVERED && !o.parentRated);
 
   useScrollReveal(`${activeTab}-${activeOrder ? 'active' : 'none'}`);
 
@@ -441,7 +685,7 @@ export const ParentDashboard = () => {
 
   const isPermanentGpsVerified = !!parentProfile?.isPermanentGpsVerified;
 
-  const detectHubLiveLocation = () => {
+  const detectHubLiveLocation = (isManualClick = true) => {
     detectDevicePositionWithAddress({
       onStart: () => setHubGpsStatus('locating'),
       onPosition: ({ lat, lng, accuracy }) => {
@@ -456,14 +700,18 @@ export const ParentDashboard = () => {
           if (city) setHubCity(city);
           if (postcode) setHubPincode(postcode);
           if (street) setHubDoor(street);
-          showToast(`📍 Live location detected: ${resolved} (±${accuracy}m accuracy)`, 'success');
-        } else {
+          if (isManualClick) {
+            showToast(`📍 Live location detected: ${resolved} (±${accuracy}m accuracy)`, 'success');
+          }
+        } else if (isManualClick) {
           showToast(`📍 Live GPS locked (${resolved})`, 'success');
         }
       },
       onError: () => {
         setHubGpsStatus('fallback');
-        showToast('⚠️ Could not access device GPS. Please enable location permissions in browser settings.', 'error');
+        if (isManualClick) {
+          showToast('⚠️ Could not access device GPS. Please enable location permissions in browser settings.', 'error');
+        }
       },
       timeout: 8000,
       retryLowAccuracyOnFail: true,
@@ -472,7 +720,7 @@ export const ParentDashboard = () => {
 
   useEffect(() => {
     if (activeTab === 'parent-details' && !parentProfile?.isPermanentGpsVerified && hubGpsStatus === 'idle') {
-      detectHubLiveLocation();
+      detectHubLiveLocation(false);
     }
   }, [activeTab, parentProfile?.isPermanentGpsVerified]);
 
@@ -594,7 +842,7 @@ export const ParentDashboard = () => {
       });
     }
 
-    updateParentProfile({
+    const profilePatch = {
       deliveryAddress: finalFormatted,
       addressDetails: {
         doorStreet: finalDoor,
@@ -608,13 +856,16 @@ export const ParentDashboard = () => {
       },
       homeCoordinates: finalCoords,
       schoolName: finalSchool,
+      schoolDistrict: newSchoolDistrict,
       schoolCoordinates: finalSchoolCoords,
       schoolMapsLink: finalSchoolMapsLink,
       distanceKm: calculatedDist,
       isPermanentGpsVerified: true,
       lastAddressChangeReason: `${changeReason}: ${changeReasonNotes.trim()}`,
       lastAddressChangeDate: new Date().toLocaleDateString('en-IN'),
-    });
+    };
+    updateParentProfile(profilePatch);
+    syncParentAccountWithDb({ ...parentProfile, ...profilePatch }).catch(() => {});
 
     if (isUpdatingHome) {
       setHubDoor(finalDoor);
@@ -647,13 +898,15 @@ export const ParentDashboard = () => {
         ? calculateHaversineRoadDistance(coords.lat, coords.lng, targetSchool.lat, targetSchool.lng)
         : 0;
       setSelectedDistance(calculatedDist);
-      updateParentProfile({
+      const hubPatch = {
         deliveryAddress: formattedAddress,
         homeCoordinates: coords,
         addressDetails: { ...parentProfile?.addressDetails, ...addressDetails, coordinates: coords, accuracy: accuracy || 3 },
         distanceKm: calculatedDist,
         isPermanentGpsVerified: true,
-      });
+      };
+      updateParentProfile(hubPatch);
+      syncParentAccountWithDb({ ...parentProfile, ...hubPatch }).catch(() => {});
       showToast(`Exact doorstep locked with ±${accuracy || 3}m accuracy! Road distance: ${calculatedDist} km to school.`, 'success');
     } else if (pinpointTargetContext === 'emergency') {
       setLiveCoords(coords);
@@ -740,11 +993,36 @@ export const ParentDashboard = () => {
   const emergencyPlatformPayout = emergencyTotalPrice - emergencyRiderPayout;
 
   const handleQuickFoodReady = () => {
+    if (!hasActiveSubscription) {
+      if (pendingCharge) {
+        showToast('Please complete your pending YouPI payment into LunchMate Escrow before starting daily delivery.', 'error');
+        setActiveTab('payments');
+      } else {
+        showToast('Please select a subscription pass and pay via YouPI Escrow before starting daily deliveries.', 'error');
+        setActiveTab('subscription');
+      }
+      return;
+    }
     if (!parentProfile?.deliveryAddress || !parentProfile?.schoolName) {
       showToast('Please add your home pickup address and child’s school in Parent Details first.', 'error');
       setActiveTab('parent-details');
       return;
     }
+
+    const cutoffRes = typeof isFoodReadyWithinCutoff === 'function'
+      ? isFoodReadyWithinCutoff(parentProfile?.lunchTime || '12:30 PM')
+      : { withinWindow: true };
+    const cutoffOk = typeof cutoffRes === 'object' ? (cutoffRes?.withinWindow !== false) : Boolean(cutoffRes);
+    if (!cutoffOk) {
+      showToast(cutoffRes?.warning || `⏰ Food Ready Cutoff Reminder: Please mark Food Ready at least 45 mins before ${parentProfile?.lunchTime || '12:30 PM'} for guaranteed gate arrival.`, 'warning');
+    }
+
+    if (activeOrder && normStatus(activeOrder.status) === STATUS.ASSIGNED && typeof markFoodReady === 'function') {
+      markFoodReady(activeOrder.id);
+      setActiveTab('orders');
+      return;
+    }
+
     const homeCoords = parentProfile?.homeCoordinates || parentProfile?.addressDetails?.coordinates || null;
     const schoolCoords = parentProfile?.schoolCoordinates || targetSchoolCoords || null;
     const distKm = autoDistance || parentProfile?.distanceKm || 0;
@@ -753,7 +1031,7 @@ export const ParentDashboard = () => {
       ? (parentProfile?.dailyRate || (40 + Math.round(extraKm * 8)))
       : (50 + Math.round(extraKm * 10));
 
-    createOrder({
+    const payload = {
       parentName: parentProfile?.parentName || 'Parent',
       parentPhone: parentProfile?.parentPhone || '',
       studentName: parentProfile?.studentName || 'Student',
@@ -767,8 +1045,16 @@ export const ParentDashboard = () => {
       deliveryAddress: `${parentProfile.schoolName} Gate`,
       distanceKm: distKm,
       price: calculatedPrice,
-      paymentMode: hasActiveSubscription ? 'monthly' : 'daily',
-    });
+      paymentMode: hasActiveSubscription ? 'subscription' : 'daily',
+      termsAccepted: true,
+    };
+
+    if (typeof markFoodReady === 'function') {
+      markFoodReady(payload);
+    } else {
+      createOrder(payload);
+    }
+    setActiveTab('orders');
   };
 
   const handleEmergencySubmit = (e) => {
@@ -803,19 +1089,22 @@ export const ParentDashboard = () => {
       price: emergencyTotalPrice,
       paymentMode: 'emergency',
       recipientType: 'School Staff / Gate Office',
+      termsAccepted: true,
     });
     showToast(`⚡ Priority Emergency Rider dispatched for ${parentProfile?.studentName || 'your child'}! ₹${emergencyTotalPrice} secured in escrow.`, 'success');
     setActiveTab('orders');
   };
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg-base)', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
+    <div className="lm-aurora-shell" style={{ minHeight: '100dvh', padding: 'clamp(16px, 3vw, 40px) 0 calc(64px + env(safe-area-inset-bottom, 0px))' }}>
+      <AuroraBackdrop />
       <div className="noise-overlay" />
       <div className="container" style={{ position: 'relative', zIndex: 1 }}>
         <ParentHeroSection
           darkMode={darkMode}
           parentProfile={parentProfile}
           hasActiveSubscription={hasActiveSubscription}
+          pendingCharge={pendingCharge}
           activeOrder={activeOrder}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
@@ -839,6 +1128,7 @@ export const ParentDashboard = () => {
             handleToggleHolidayPause={handleToggleHolidayPause}
             activeOrder={activeOrder}
             hasActiveSubscription={hasActiveSubscription}
+            pendingCharge={pendingCharge}
             setActiveTab={setActiveTab}
             setShowTour={setShowTour}
             targetSchoolCoords={targetSchoolCoords}
@@ -848,6 +1138,8 @@ export const ParentDashboard = () => {
             setIsTrackingActive={setIsTrackingActive}
             showToast={showToast}
             handleQuickFoodReady={handleQuickFoodReady}
+            pendingRatingOrder={pendingRatingOrder}
+            submitDailyDriverRating={submitDailyDriverRating}
           />
         )}
 
@@ -890,11 +1182,13 @@ export const ParentDashboard = () => {
             hasActiveSubscription={hasActiveSubscription}
             isRenewalWindow={isRenewalWindow}
             remainingDays={remainingDays}
+            pendingCharge={pendingCharge}
+            isCreatingCharge={isCreatingCharge}
             setActiveTab={setActiveTab}
             visiblePlans={visiblePlans}
             calculatePlanBreakdown={calculatePlanBreakdown}
             showToast={showToast}
-            setPaymentPlanModal={setPaymentPlanModal}
+            onSelectPlanForPayment={handleSelectPlanForPayment}
             emergencyTotalPrice={emergencyTotalPrice}
             showSimSandbox={showSimSandbox}
             setShowSimSandbox={setShowSimSandbox}
@@ -905,9 +1199,33 @@ export const ParentDashboard = () => {
           />
         )}
 
+        {activeTab === 'payments' && (
+          <ParentPaymentsTab
+            darkMode={darkMode}
+            parentProfile={parentProfile}
+            hasActiveSubscription={hasActiveSubscription}
+            pendingCharge={pendingCharge}
+            selectedCheckoutPlan={selectedCheckoutPlan}
+            dbTransactions={dbTransactions}
+            dbSyncState={dbSyncState}
+            dbSyncError={dbSyncError}
+            onVerifyYoupiPayment={handleVerifyYoupiPayment}
+            onCancelPendingPayment={handleCancelPendingPayment}
+            onRefreshDbStatus={refreshPaymentStatusFromDb}
+            onOpenPlanSelection={() => setActiveTab('subscription')}
+            onStartDelivery={() => setActiveTab('orders')}
+          />
+        )}
+
         {activeTab === 'reports' && (
           <div id="reports-wallet-tab">
-            <ParentReportsTab parentProfile={parentProfile} historyLogs={historyLogs} />
+            <ParentReportsTab
+              parentProfile={parentProfile}
+              historyLogs={contextHistoryLogs && contextHistoryLogs.length > 0 ? contextHistoryLogs : historyLogs}
+              dbTransactions={dbTransactions}
+              orders={orders}
+              holidayLeaves={holidayLeaves}
+            />
           </div>
         )}
 

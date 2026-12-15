@@ -1,6 +1,6 @@
 // ─── REAL ROAD ROUTING & TRAFFIC TELEMATICS ENGINE ───────────────────
-import { REAL_ROAD_DATA } from '../data/realRoadRoutes';
 import { lookupTnSchoolCoordinates, TN_DISTRICT_CENTERS } from '../data/tnSchoolsData';
+import { OFF_ROUTE_THRESHOLD_METERS } from './deliveryConstants';
 
 /**
  * Known Chennai residential localities and pickup hubs
@@ -443,41 +443,39 @@ export function assignTrafficZones(coords) {
  * and strictly arriving at [endLat, endLng]
  */
 /**
- * UNIVERSAL SHORTEST DIRECT ROAD CORRIDOR GENERATOR
- * Strictly maintains the shortest direct urban street route (1.0 km to 3.4 km, SLA 8-11 mins)
- * for ANY origin and ANY school destination.
+ * Generates a realistic multi-waypoint street corridor between ANY origin and ANY school destination
+ * using true coordinates without artificial distance clamping.
  */
 export function generateDynamicRoadCorridor(startLat, startLng, endLat, endLng) {
-  // Always enforce shortest corridor vector (max 2.4 km straight-line)
-  const shortest = getShortestCorridorVector(Number(startLat), Number(startLng), Number(endLat), Number(endLng), 2.4);
-  const effStartLat = shortest.lat;
-  const effStartLng = shortest.lng;
-  const straightM = haversineMeters([effStartLat, effStartLng], [endLat, endLng]);
+  const sLat = Number(startLat) || 13.0827;
+  const sLng = Number(startLng) || 80.2707;
+  const eLat = Number(endLat) || 13.0524;
+  const eLng = Number(endLng) || 80.2542;
+  const straightM = haversineMeters([sLat, sLng], [eLat, eLng]);
 
-  const dLat = endLat - effStartLat;
-  const dLng = endLng - effStartLng;
-  // Direct street grid factor ~1.20x: strictly bounded to 1.0 km - 3.4 km
-  const totalM = Math.max(800, Math.min(3400, Math.round(straightM * 1.20)));
+  const dLat = eLat - sLat;
+  const dLng = eLng - sLng;
+  const totalM = Math.max(500, Math.round(straightM * 1.24));
   const distKm = Number((totalM / 1000).toFixed(1));
 
   // Multi-point realistic city street geometry (12 waypoints)
   const points = [];
   const numSegments = 12;
-  points.push([Number(effStartLat.toFixed(6)), Number(effStartLng.toFixed(6))]);
+  points.push([Number(sLat.toFixed(6)), Number(sLng.toFixed(6))]);
 
   for (let i = 1; i < numSegments; i++) {
     const t = i / numSegments;
     const smoothT = t * t * (3 - 2 * t);
     const jog = Math.sin(t * Math.PI * 2) * 0.0008 * (i % 2 === 0 ? 1 : -0.7);
-    const lat = Number((effStartLat + dLat * smoothT + jog).toFixed(6));
-    const lng = Number((effStartLng + dLng * smoothT - jog * 0.35).toFixed(6));
+    const lat = Number((sLat + dLat * smoothT + jog).toFixed(6));
+    const lng = Number((sLng + dLng * smoothT - jog * 0.35).toFixed(6));
     points.push([lat, lng]);
   }
-  points.push([Number(endLat.toFixed(6)), Number(endLng.toFixed(6))]);
+  points.push([Number(eLat.toFixed(6)), Number(eLng.toFixed(6))]);
 
-  // Realistic city scooter pace: average 24 km/h (6.67 m/s) -> 3.0 km takes ~7.5 - 9.5 mins
-  const durationSec = Math.round(totalM / 6.67);
-  const durationMin = Math.max(3, Math.round(durationSec / 60));
+  // Realistic city two-wheeler pace: ~24 km/h (6.67 m/s)
+  const durationSec = Math.max(120, Math.round(totalM / 6.67));
+  const durationMin = Math.max(2, Math.round(durationSec / 60));
 
   return {
     coords: points,
@@ -488,26 +486,25 @@ export function generateDynamicRoadCorridor(startLat, startLng, endLat, endLng) 
     steps: [
       { name: 'Doorstep Residential Street', distance: Math.round(totalM * 0.20), duration: Math.round(durationSec * 0.2) },
       { name: 'Direct Connecting Avenue', distance: Math.round(totalM * 0.55), duration: Math.round(durationSec * 0.55) },
-      { name: 'School Gate Approach Road', distance: Math.round(totalM * 0.25), duration: Math.round(durationSec * 0.25) }
-    ]
+      { name: 'School Gate Approach Road', distance: Math.round(totalM * 0.25), duration: Math.round(durationSec * 0.25) },
+    ],
   };
 }
 
 /**
- * Fetches real driving road geometry from OSRM for ANY origin and destination pair
- * Strictly enforces SHORTEST ROUTE:
- * 1. Clamps coordinates to the local direct catchment (max 2.4 km straight)
- * 2. Rejects any highway detour or long loop > 3500m, always returning the shortest direct route!
+ * Fetches real driving road geometry from OSRM between the verified Home and School coordinates,
+ * falling back cleanly to generateDynamicRoadCorridor when OSRM is unreachable or times out.
  */
 export async function fetchDynamicRoadRoute(startLat, startLng, endLat, endLng) {
-  const shortest = getShortestCorridorVector(Number(startLat), Number(startLng), Number(endLat), Number(endLng), 2.4);
-  const effStartLat = shortest.lat;
-  const effStartLng = shortest.lng;
+  const sLat = Number(startLat) || 13.0827;
+  const sLng = Number(startLng) || 80.2707;
+  const eLat = Number(endLat) || 13.0524;
+  const eLng = Number(endLng) || 80.2542;
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
-    const url = `https://router.project-osrm.org/route/v1/driving/${effStartLng},${effStartLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=true`;
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const url = `https://router.project-osrm.org/route/v1/driving/${sLng},${sLat};${eLng},${eLat}?overview=full&geometries=geojson&steps=true`;
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timeout);
     if (!res.ok) throw new Error(`OSRM HTTP status ${res.status}`);
@@ -515,34 +512,93 @@ export async function fetchDynamicRoadRoute(startLat, startLng, endLat, endLng) 
     if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
       const route = data.routes[0];
       const distM = route.distance;
-      // SHORTEST ROUTE GUARANTEE:
-      // If OSRM took a highway detour or long loop > 3500m, discard and enforce the direct shortest street corridor!
-      if (distM <= 3500) {
-        const coords = route.geometry.coordinates.map(([lng, lat]) => [
-          Number(lat.toFixed(6)),
-          Number(lng.toFixed(6))
-        ]);
-        const steps = (route.legs && route.legs[0] && route.legs[0].steps) || [];
-        const durationSec = Math.round(distM / 6.67);
-        return {
-          coords,
-          distanceMeters: distM,
-          distanceKm: (distM / 1000).toFixed(1),
-          durationSeconds: durationSec,
-          durationMinutes: Math.max(2, Math.round(durationSec / 60)),
-          steps: steps.map(s => ({
-            name: s.name && s.name.trim().length > 0 && !s.name.toLowerCase().includes('anna arch') && !s.name.toLowerCase().includes('trunk road') 
-              ? s.name 
-              : 'Direct Connecting Avenue',
-            distance: s.distance,
-            duration: s.duration
-          }))
-        };
-      }
+      const coords = route.geometry.coordinates.map(([lng, lat]) => [
+        Number(lat.toFixed(6)),
+        Number(lng.toFixed(6)),
+      ]);
+      const steps = (route.legs && route.legs[0] && route.legs[0].steps) || [];
+      const durationSec = Math.max(120, Math.round(distM / 6.67));
+      return {
+        coords,
+        distanceMeters: distM,
+        distanceKm: Number((distM / 1000).toFixed(1)),
+        durationSeconds: durationSec,
+        durationMinutes: Math.max(2, Math.round(durationSec / 60)),
+        steps: steps.map((s) => ({
+          name: s.name && s.name.trim().length > 0 ? s.name : 'Direct Connecting Avenue',
+          distance: s.distance,
+          duration: s.duration,
+        })),
+      };
     }
-  } catch (err) {
-    // Dynamic fallback guarantees route connects shortest direct corridor
+  } catch {
+    // Graceful local corridor fallback if OSRM is offline/rate-limited
   }
 
-  return generateDynamicRoadCorridor(effStartLat, effStartLng, endLat, endLng);
+  return generateDynamicRoadCorridor(sLat, sLng, eLat, eLng);
+}
+
+function toLatLngPair(coord) {
+  if (!coord) return null;
+  if (Array.isArray(coord) && coord.length >= 2) {
+    const lat = Number(coord[0]);
+    const lng = Number(coord[1]);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
+  }
+  const lat = Number(coord.lat);
+  const lng = Number(coord.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
+}
+
+/**
+ * Computes minimum point-to-segment distance in meters from `pointCoords` to an array of waypoints.
+ */
+export function calculateCorridorDeviationMeters(pointCoords, corridorPoints = []) {
+  const p = toLatLngPair(pointCoords);
+  const normalizedPoints = (Array.isArray(corridorPoints) ? corridorPoints : [])
+    .map(toLatLngPair)
+    .filter(Boolean);
+
+  if (!p || normalizedPoints.length === 0) return 0;
+  if (normalizedPoints.length === 1) return Math.round(haversineMeters(p, normalizedPoints[0]));
+
+  let minMeters = Infinity;
+  const cosLat = Math.cos((p[0] * Math.PI) / 180);
+
+  for (let i = 0; i < normalizedPoints.length - 1; i++) {
+    const a = normalizedPoints[i];
+    const b = normalizedPoints[i + 1];
+    const ax = a[1] * cosLat;
+    const ay = a[0];
+    const bx = b[1] * cosLat;
+    const by = b[0];
+    const px = p[1] * cosLat;
+    const py = p[0];
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    }
+    const projLat = a[0] + (b[0] - a[0]) * t;
+    const projLng = a[1] + (b[1] - a[1]) * t;
+    const dist = haversineMeters(p, [projLat, projLng]);
+    if (dist < minMeters) minMeters = dist;
+  }
+
+  return Number.isFinite(minMeters) ? Math.round(minMeters) : 0;
+}
+
+/**
+ * Checks whether a rider telemetry ping exceeds the safe Home-to-School corridor threshold.
+ */
+export function isOffRouteCorridor(pointCoords, corridorPoints = [], thresholdMeters = OFF_ROUTE_THRESHOLD_METERS) {
+  const deviationMeters = calculateCorridorDeviationMeters(pointCoords, corridorPoints);
+  return {
+    deviationMeters,
+    thresholdMeters,
+    isOffRoute: deviationMeters > thresholdMeters,
+  };
 }

@@ -1,624 +1,447 @@
 import React from 'react';
 import {
   Sparkles, User, ShieldCheck, Calendar, Clock, School, Compass, ExternalLink,
-  ArrowRight, Bell, Navigation, Utensils, CheckCircle2, Home, Zap, BarChart3
+  ArrowRight, Navigation, Utensils, CheckCircle2, Home, Zap, BarChart3, Wallet,
+  Phone, Lock, Sun, Moon
 } from 'lucide-react';
-import { ParentHeroVisual } from '../ParentHeroVisual';
-import { isParentProfileEnrolled } from '../../utils/enrollmentHelpers';
-import { GRADE_OPTIONS, SECTION_OPTIONS } from './parentConstants';
+import { ORDER_STATUSES, normalizeOrderStatus } from '../../utils/deliveryConstants';
+import { GlassCard, ProgressRing, Stepper, TiffinIllustration } from '../ui/GoldenHourGlass';
 
 const TAB_ITEMS = [
   { id: 'orders', label: 'Live Tracking & Active Lunch', icon: Navigation, color: '#F97316', hasLiveDot: true },
   { id: 'emergency', label: 'Emergency Lunch Request', icon: Zap, color: '#EA580C' },
   { id: 'subscription', label: 'Subscription Plans', icon: Sparkles, color: '#10B981' },
+  { id: 'payments', label: 'Payments & Escrow', icon: Wallet, color: '#F59E0B' },
   { id: 'reports', label: 'Monthly Reports', icon: BarChart3, color: '#8B5CF6' },
   { id: 'parent-details', label: 'Parent Details & Pickup Hub', icon: Home, color: '#0D9488' },
 ];
 
+const JOURNEY_STEPS = ['Packed', 'Driver On Way', 'Picked Up', 'At Gate', 'Delivered'];
+
+function getGreetingPrefix() {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Good morning,';
+  if (hr < 17) return 'Good afternoon,';
+  return 'Good evening,';
+}
+
+function getJourneyStepIndex(orderStatus) {
+  if (!orderStatus) return 0;
+  if (orderStatus === ORDER_STATUSES.DELIVERED) return 4;
+  if (orderStatus === ORDER_STATUSES.AT_SCHOOL_GATE) return 3;
+  if (orderStatus === ORDER_STATUSES.PICKED_UP) return 2;
+  if (
+    orderStatus === ORDER_STATUSES.ACCEPTED ||
+    orderStatus === ORDER_STATUSES.DRIVER_EN_ROUTE_HOME ||
+    orderStatus === ORDER_STATUSES.AT_DOORSTEP
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
 /**
- * Top greeting hero, verified student profile card, quick Food Ready / Holiday toggle bar,
- * and dashboard tab navigation pills.
+ * Golden Hour Glass Bento Hero:
+ * Greeting, Lunch Mission Control (5-step journey + 60px primary CTA),
+ * Student Card, Plan Ring Card, 3D Tiffin Stack, Holiday Clay Switch, and Tab Pills.
  */
 export const ParentHeroSection = ({
   darkMode,
   parentProfile,
   hasActiveSubscription,
+  pendingCharge,
   activeOrder,
   activeTab,
   setActiveTab,
-  setIsTrackingActive,
   setShowTour,
-  setEditSchoolForm,
-  setShowSchoolModal,
-  openLogin,
   handleQuickFoodReady,
   holidayPauseConfig,
   handleToggleHolidayPause,
   hubVillage,
-}) => (
-  <>
-    <div className="lm-hero-grid" style={{ marginBottom: 'clamp(32px, 5vw, 60px)', marginTop: 16 }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-          <div className="section-badge reveal" style={{ margin: 0 }}>
-            Parent Portal
+}) => {
+  const orderStatus = activeOrder ? normalizeOrderStatus(activeOrder.status) : null;
+  const journeyIndex = getJourneyStepIndex(orderStatus);
+  const isRouteConfirmed = Boolean(
+    parentProfile?.routeConfirmedByDriver ||
+      parentProfile?.assignedDriverId ||
+      parentProfile?.mainDriver
+  );
+  const mainDriverName =
+    parentProfile?.mainDriver?.name ||
+    parentProfile?.assignedDriverName ||
+    activeOrder?.driverName ||
+    null;
+  const mainDriverPhone =
+    parentProfile?.mainDriver?.phone ||
+    parentProfile?.assignedDriverPhone ||
+    activeOrder?.driverPhone ||
+    '';
+  const backupDriverName =
+    parentProfile?.floaterDriver?.name || parentProfile?.backupDriver?.name || null;
+
+  const remainingDays = Math.max(0, Number(parentProfile?.passRemainingDays) || 0);
+  const planMaxDays = parentProfile?.selectedPlanId?.includes('quarterly')
+    ? 60
+    : parentProfile?.selectedPlanId === 'weekly'
+      ? 5
+      : 20;
+
+  const canMarkFoodReady =
+    hasActiveSubscription && isRouteConfirmed && !holidayPauseConfig?.enabled && !activeOrder;
+  const disabledReason = !hasActiveSubscription
+    ? 'Activate a LunchMate pass to unlock daily dispatch'
+    : !isRouteConfirmed
+      ? 'Waiting for Main Driver to accept your route'
+      : holidayPauseConfig?.enabled
+        ? 'Holiday Auto-Pause is active for tomorrow'
+        : activeOrder
+          ? `Today's tiffin is already in progress (${activeOrder.status})`
+          : '';
+
+  return (
+    <>
+      {/* Top Greeting Row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16, marginBottom: 24, marginTop: 12 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+            <div className="section-badge reveal" style={{ margin: 0 }}>
+              Parent Portal
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTour(true)}
+              className="glass--clay"
+              style={{
+                background: darkMode ? 'rgba(249,115,22,0.16)' : 'rgba(255,255,255,0.8)',
+                border: '1px solid rgba(249,115,22,0.35)',
+                color: '#F97316',
+                borderRadius: 9999,
+                padding: '5px 14px',
+                fontSize: '0.78rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Sparkles size={13} />
+              <span>Platform Tour &amp; Guide</span>
+            </button>
           </div>
+          <h1 className="reveal reveal-delay-1" style={{ fontSize: 'clamp(2.1rem, 4.8vw, 3.6rem)', margin: 0, lineHeight: 1.06 }}>
+            {getGreetingPrefix()}{' '}
+            <span className="grad-saffron italic-serif">{parentProfile?.parentName || 'Parent'}.</span>
+          </h1>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span
+            className="glass--inset"
+            style={{
+              padding: '6px 12px',
+              borderRadius: 9999,
+              fontSize: '0.74rem',
+              fontWeight: 800,
+              color: '#0D9488',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <CheckCircle2 size={13} /> MOBILE VERIFIED
+          </span>
           <button
             type="button"
-            onClick={() => setShowTour(true)}
-            className="card-lift"
+            onClick={() => setActiveTab('parent-details')}
+            className="glass--clay"
             style={{
-              background: darkMode ? 'rgba(249,115,22,0.15)' : '#FFF7ED',
-              border: '1.5px solid rgba(249,115,22,0.4)',
+              background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.75)',
               color: '#F97316',
-              borderRadius: 20,
-              padding: '5px 14px',
-              fontSize: '0.78rem',
+              border: '1px solid rgba(249,115,22,0.3)',
+              fontSize: '0.76rem',
+              padding: '6px 14px',
+              borderRadius: 9999,
               fontWeight: 800,
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              boxShadow: '0 2px 8px rgba(249,115,22,0.15)',
             }}
           >
-            <Sparkles size={13} />
-            <span>Platform Tour &amp; Guide</span>
+            <Home size={13} />
+            <span>{hubVillage || parentProfile?.addressDetails?.areaVillage || 'Pickup Hub'}</span>
+            {parentProfile?.distanceKm ? <span className="lm-mono">({parentProfile.distanceKm} km)</span> : null}
+            <ArrowRight size={12} />
           </button>
         </div>
+      </div>
 
-        <h1 className="reveal reveal-delay-1" style={{ fontSize: '3.6rem', marginBottom: 16, lineHeight: 1.05 }}>
-          Welcome back,<br />
-          <span className="grad-saffron italic-serif">{parentProfile?.parentName || 'Parent'}.</span>
-        </h1>
-
-        <div
-          id="student-school-record-card"
-          className="reveal reveal-delay-2"
-          style={{
-            maxWidth: 520,
-            marginBottom: 24,
-            background: darkMode
-              ? 'linear-gradient(145deg, rgba(26, 18, 12, 0.88) 0%, rgba(15, 10, 6, 0.95) 100%)'
-              : 'linear-gradient(145deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 247, 237, 0.88) 100%)',
-            border: darkMode ? '1.5px solid rgba(249, 115, 22, 0.35)' : '1.5px solid rgba(249, 115, 22, 0.45)',
-            borderRadius: 22,
-            padding: '20px 22px 18px',
-            boxShadow: darkMode
-              ? '0 16px 44px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.15)'
-              : '0 12px 36px rgba(234, 88, 12, 0.12), inset 0 1px 2px #FFFFFF',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            borderBottom: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
-            paddingBottom: 12,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{
-                width: 44,
-                height: 44,
-                borderRadius: 14,
-                background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FFF',
-                boxShadow: '0 6px 18px rgba(249,115,22,0.4)',
-                flexShrink: 0,
-              }}>
-                <User size={22} strokeWidth={2.6} />
+      {/* Bento Grid */}
+      <div className="lm-bento-grid" style={{ marginBottom: 28 }}>
+        {/* HERO CARD: Lunch Mission Control */}
+        <GlassCard accent="parent" className="lm-bento-hero" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#F97316' }}>
+                Lunch Mission Control
               </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '1.25rem', fontWeight: 900, color: darkMode ? '#FEFEFE' : '#0F172A', letterSpacing: '-0.01em' }}>
-                    {parentProfile?.studentName || 'Not Enrolled'}
-                  </span>
-                  <span style={{
-                    background: 'rgba(249,115,22,0.14)',
-                    border: '1px solid rgba(249,115,22,0.35)',
-                    color: '#F97316',
-                    fontSize: '0.74rem',
-                    fontWeight: 900,
-                    padding: '2px 8px',
-                    borderRadius: 8,
-                    letterSpacing: '0.04em',
-                  }}>
-                    {parentProfile?.studentClass || 'Not Set'}
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.72rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', marginTop: 2 }}>
-                  Registered Child &amp; Daily Lunch Recipient
-                </div>
-              </div>
+              <h2 style={{ fontSize: 'clamp(1.35rem, 2.2vw, 1.75rem)', margin: '4px 0 0 0' }}>
+                {activeOrder ? `Order ${activeOrder.id}` : isRouteConfirmed ? 'Ready for Today’s Tiffin' : 'Awaiting Main Driver Match'}
+              </h2>
             </div>
-
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              background: 'rgba(16,185,129,0.12)',
-              border: '1.5px solid rgba(16,185,129,0.35)',
-              padding: '4px 10px',
-              borderRadius: 20,
-              color: '#10B981',
-              fontSize: '0.68rem',
-              fontWeight: 900,
-              letterSpacing: '0.05em',
-              boxShadow: '0 2px 8px rgba(16,185,129,0.15)',
-            }}>
-              <ShieldCheck size={13} strokeWidth={2.8} />
-              <span>PERMANENT RECORD</span>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                School Bell ETA
+              </div>
+              <div className="lm-mono" style={{ fontSize: 'clamp(1.6rem, 3vw, 2.2rem)', fontWeight: 800, color: '#0D9488', lineHeight: 1.05 }}>
+                {parentProfile?.lunchTime || '12:30 PM'}
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-            <div style={{
-              background: darkMode ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.75)',
-              border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
-              borderRadius: 12,
-              padding: '10px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-            }}>
-              <div style={{ width: 32, height: 32, borderRadius: 10, background: 'rgba(249,115,22,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F97316', flexShrink: 0 }}>
-                <Calendar size={16} strokeWidth={2.4} />
+          <Stepper steps={JOURNEY_STEPS} activeIndex={journeyIndex} />
+
+          {/* Driver Row */}
+          <div className="glass--inset" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{
+                width: 42,
+                height: 42,
+                borderRadius: '50%',
+                background: mainDriverName ? 'var(--grad-driver)' : 'rgba(148,163,184,0.25)',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 900,
+                fontSize: '0.95rem',
+              }}>
+                {mainDriverName ? mainDriverName.slice(0, 2).toUpperCase() : '⏳'}
               </div>
               <div>
-                <div style={{ fontSize: '0.64rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  Date of Birth (DOB)
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-heading)' }}>
+                  {mainDriverName ? `Main Driver: ${mainDriverName}` : 'Searching for Verified Main Driver'}
                 </div>
-                <div style={{ fontSize: '0.86rem', fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A', fontFamily: 'monospace', letterSpacing: '0.04em' }}>
-                  {parentProfile?.studentDob || 'Not Provided'}
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  {mainDriverName
+                    ? `${parentProfile?.mainDriver?.vehicleModel || parentProfile?.assignedDriverVehicle || 'Verified Two-Wheeler'} • Backup: ${backupDriverName || 'Searching'}`
+                    : 'Your paid route is live for nearby verified drivers.'}
                 </div>
               </div>
             </div>
+            {mainDriverPhone && (
+              <a
+                href={`tel:${mainDriverPhone}`}
+                className="glass--clay"
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 9999,
+                  background: 'rgba(13,148,136,0.14)',
+                  color: '#0D9488',
+                  fontWeight: 800,
+                  fontSize: '0.78rem',
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <Phone size={14} /> Call Driver
+              </a>
+            )}
+          </div>
 
-            <div style={{
-              background: darkMode ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.75)',
-              border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
-              borderRadius: 12,
-              padding: '10px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-            }}>
-              <div style={{ width: 32, height: 32, borderRadius: 10, background: 'rgba(234,88,12,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#EA580C', flexShrink: 0 }}>
-                <Clock size={16} strokeWidth={2.4} />
+          {/* Primary 60px CTA */}
+          <div>
+            <button
+              type="button"
+              onClick={handleQuickFoodReady}
+              disabled={!canMarkFoodReady}
+              className="lm-mission-cta"
+            >
+              <Utensils size={19} />
+              <span>
+                {canMarkFoodReady
+                  ? 'Pack Tiffin & Mark "Food Ready"'
+                  : activeOrder
+                    ? `Live Delivery Active (${activeOrder.status})`
+                    : 'Pack Tiffin & Mark "Food Ready"'}
+              </span>
+              <ArrowRight size={17} />
+            </button>
+            {!canMarkFoodReady && disabledReason && (
+              <div style={{ fontSize: '0.75rem', color: '#D97706', fontWeight: 700, marginTop: 8, textAlign: 'center' }}>
+                {disabledReason}
               </div>
-              <div>
-                <div style={{ fontSize: '0.64rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  Delivery Bell Window
-                </div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 900, color: '#F97316' }}>
-                  {parentProfile?.lunchTime || '12:30 PM'}
-                </div>
-              </div>
-            </div>
+            )}
+          </div>
+        </GlassCard>
 
-            <div style={{
-              gridColumn: '1 / -1',
-              background: darkMode ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.75)',
-              border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
-              borderRadius: 12,
-              padding: '11px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 8,
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-                <div style={{ width: 34, height: 34, borderRadius: 10, background: 'rgba(13,148,136,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0D9488', flexShrink: 0 }}>
-                  <School size={17} strokeWidth={2.4} />
+        {/* SIDE COLUMN: Student + Plan Ring + 3D Tiffin & Holiday Clay Switch */}
+        <div className="lm-bento-side">
+          {/* Student Card */}
+          <GlassCard id="student-school-record-card" accent="driver" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <div style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: '50%',
+                  padding: 2.5,
+                  background: 'var(--grad-parent)',
+                  flexShrink: 0,
+                }}>
+                  <div style={{
+                    width: '100%',
+                    height: '100%',
+                    borderRadius: '50%',
+                    background: darkMode ? '#0F172A' : '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#F97316',
+                  }}>
+                    <User size={20} />
+                  </div>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.64rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    School Campus Destination
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1.12rem', fontWeight: 900, color: 'var(--text-heading)' }}>
+                      {parentProfile?.studentName || 'Not Enrolled'}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: 9999, background: 'rgba(249,115,22,0.14)', color: '#F97316' }}>
+                      {parentProfile?.studentClass || 'Class'}
+                    </span>
                   </div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {parentProfile?.schoolName || 'Partner School'}
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                    <School size={13} color="#0D9488" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {parentProfile?.schoolName || 'Partner School'}
+                    </span>
                   </div>
                 </div>
               </div>
+              <span
+                title={`Permanent DOB Record: ${parentProfile?.studentDob || 'Not Provided'}`}
+                className="glass--inset"
+                style={{ padding: '4px 9px', borderRadius: 9999, fontSize: '0.7rem', fontWeight: 800, color: '#10B981', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+              >
+                <Lock size={11} /> Verified
+              </span>
+            </div>
 
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-light)', fontSize: '0.76rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>
+                Bell: <strong className="lm-mono" style={{ color: '#F97316' }}>{parentProfile?.lunchTime || '12:30 PM'}</strong>
+              </span>
               <a
                 href={parentProfile?.schoolMapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((parentProfile?.schoolName || 'School') + ', Tamil Nadu')}`}
                 target="_blank"
                 rel="noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  color: '#0D9488',
-                  background: 'rgba(13,148,136,0.12)',
-                  border: '1.5px solid rgba(13,148,136,0.3)',
-                  padding: '5px 11px',
-                  borderRadius: 10,
-                  textDecoration: 'none',
-                  transition: 'all 0.2s ease',
-                  boxShadow: '0 2px 8px rgba(13,148,136,0.12)',
-                }}
+                style={{ color: '#0D9488', fontWeight: 800, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
               >
-                <Compass size={13} strokeWidth={2.5} />
-                <span>Gate GPS Map</span>
-                <ExternalLink size={11} strokeWidth={2.5} />
+                <Compass size={13} /> Gate GPS <ExternalLink size={11} />
               </a>
             </div>
+          </GlassCard>
 
-            <div style={{
-              gridColumn: '1 / -1',
-              background: darkMode ? 'rgba(16,185,129,0.06)' : 'rgba(16,185,129,0.08)',
-              border: '1px solid rgba(16,185,129,0.25)',
-              borderRadius: 12,
-              padding: '10px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 8,
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                <div style={{ width: 28, height: 28, borderRadius: 8, background: 'rgba(16,185,129,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981', flexShrink: 0 }}>
-                  <Sparkles size={14} strokeWidth={2.4} />
+          {/* Plan Card with Radial Ring */}
+          <GlassCard
+            accent="success"
+            onClick={() => setActiveTab(hasActiveSubscription ? 'subscription' : pendingCharge ? 'payments' : 'subscription')}
+            style={{ padding: 18, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+              <ProgressRing value={remainingDays} max={planMaxDays} size={68} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.7rem', fontWeight: 900, color: hasActiveSubscription ? '#10B981' : '#F59E0B', textTransform: 'uppercase' }}>
+                  <ShieldCheck size={12} /> {hasActiveSubscription ? 'Paid & Covered' : pendingCharge ? 'Payment Pending' : 'No Active Pass'}
                 </div>
-                <div>
-                  <div style={{ fontSize: '0.64rem', color: darkMode ? 'rgba(255,255,255,0.5)' : '#64748B', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    Active Subscription Pass
-                  </div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#10B981' }}>
-                    {parentProfile?.subscriptionPlan || 'No Active Pass'}
-                  </div>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-heading)', marginTop: 2 }}>
+                  {parentProfile?.subscriptionPlan || 'Choose a LunchMate Pass'}
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  Main: {mainDriverName || 'Searching'} • Backup: {backupDriverName || 'Searching'}
                 </div>
               </div>
-              <span style={{
-                fontSize: '0.66rem',
-                fontWeight: 800,
-                color: hasActiveSubscription ? '#10B981' : '#F59E0B',
-                background: hasActiveSubscription ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)',
-                padding: '2px 8px',
-                borderRadius: 6,
-              }}>
-                {hasActiveSubscription ? '✓ 100% COVERED' : 'SELECT A PASS'}
-              </span>
             </div>
-          </div>
+          </GlassCard>
 
-          {!isParentProfileEnrolled(parentProfile) && (
-            <button
-              type="button"
-              data-testid="complete-enrollment-btn"
-              onClick={() => openLogin('parent')}
-              style={{
-                width: '100%',
-                background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
-                border: 'none',
-                borderRadius: 14,
-                padding: '12px 16px',
-                color: '#FFFFFF',
-                fontSize: '0.84rem',
-                fontWeight: 800,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                boxShadow: '0 8px 22px rgba(249, 115, 22, 0.35)',
-                marginTop: 4,
-              }}
+          {/* 3D Tiffin + Parent Details Box */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'stretch' }}>
+            <GlassCard accent="wallet" style={{ padding: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <TiffinIllustration />
+            </GlassCard>
+            <GlassCard
+              accent="driver"
+              clay
+              onClick={() => setActiveTab('parent-details')}
+              style={{ padding: 16, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8, cursor: 'pointer' }}
             >
-              <span>📝 Complete Child, Mobile &amp; School Enrollment</span>
-              <ArrowRight size={16} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              const currentClass = parentProfile?.studentClass || '';
-              const parts = currentClass.split('-');
-              const grade = parts[0] || 'Class 6';
-              const sec = parts[1] || 'A';
-              setEditSchoolForm({
-                studentGrade: GRADE_OPTIONS.includes(grade) ? grade : 'Class 6',
-                studentSection: SECTION_OPTIONS.includes(sec) ? sec : 'Other / Custom',
-                customSection: SECTION_OPTIONS.includes(sec) ? '' : sec,
-                schoolName: parentProfile?.schoolName || '',
-                lunchTime: parentProfile?.lunchTime || '12:30 PM',
-              });
-              setShowSchoolModal(true);
-            }}
-            style={{
-              background: darkMode
-                ? 'linear-gradient(135deg, rgba(249, 115, 22, 0.22) 0%, rgba(234, 88, 12, 0.12) 100%)'
-                : 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)',
-              border: darkMode ? '1.5px solid rgba(249, 115, 22, 0.45)' : '1.5px solid rgba(249, 115, 22, 0.55)',
-              borderRadius: 14,
-              padding: '11px 18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              cursor: 'pointer',
-              boxShadow: darkMode
-                ? '0 6px 20px rgba(249, 115, 22, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.2)'
-                : '0 4px 16px rgba(234, 88, 12, 0.12), inset 0 1px 1px #FFFFFF',
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-              transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              marginTop: 4,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FFFFFF',
-                boxShadow: '0 2px 8px rgba(249, 115, 22, 0.4)',
-                flexShrink: 0,
-              }}>
-                <School size={14} strokeWidth={2.4} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 900, textTransform: 'uppercase', color: '#0D9488' }}>
+                  Parent Details
+                </span>
+                <Home size={15} color="#0D9488" />
               </div>
-              <span style={{ color: darkMode ? '#FEFEFE' : '#1A120B', fontSize: '0.84rem', fontWeight: 800, fontFamily: 'var(--font-ui)', letterSpacing: '0.01em' }}>
-                School Transfer / Update Class
-              </span>
-            </div>
-            <div style={{
-              background: 'linear-gradient(135deg, #F97316, #EA580C)',
-              color: '#FFFFFF',
-              fontSize: '0.72rem',
-              fontWeight: 900,
-              padding: '4px 12px',
-              borderRadius: 8,
-              letterSpacing: '0.04em',
-              boxShadow: '0 2px 8px rgba(249,115,22,0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-            }}>
-              <span>EDIT</span>
-              <ArrowRight size={12} strokeWidth={3} />
-            </div>
-          </button>
-        </div>
-
-        <div id="hero-food-ready-row" className="reveal reveal-delay-3" style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-          {activeOrder ? (
-            <button
-              className="btn-primary"
-              onClick={() => {
-                setIsTrackingActive(true);
-                setActiveTab('orders');
-              }}
-              style={{
-                background: activeOrder.status === 'Arrived at Pickup' ? '#10B981' : '#EA580C',
-                boxShadow: '0 4px 16px rgba(234,88,12,0.4)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-              title="View active delivery status"
-            >
-              {activeOrder.status === 'Notified to Driver' ? (
-                <>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#FFF', animation: 'ping 1.2s infinite', display: 'inline-block' }} />
-                  <span>Notified to Driver...</span>
-                </>
-              ) : activeOrder.status === 'Arrived at Pickup' ? (
-                <>
-                  <Bell size={18} />
-                  <span>Driver Arrived! (OTP: {activeOrder.pickupOtp})</span>
-                </>
-              ) : activeOrder.status === 'Driver Assigned' || activeOrder.status === 'Driver Nearing' ? (
-                <>
-                  <Navigation size={18} />
-                  <span>Driver Assigned: En Route</span>
-                </>
-              ) : (
-                <>
-                  <Navigation size={18} />
-                  <span>En Route to School</span>
-                </>
-              )}
-              <ArrowRight size={17} />
-            </button>
-          ) : (
-            <button className="btn-primary" onClick={handleQuickFoodReady} title="Summon verified driver for pickup">
-              <Utensils size={18} /> Food Ready <ArrowRight size={17} />
-            </button>
-          )}
-
-          <div
-            id="hero-holiday-pause-toggle"
-            style={{
-              background: holidayPauseConfig.enabled
-                ? (darkMode ? 'rgba(234,88,12,0.18)' : '#FFF7ED')
-                : (darkMode ? 'rgba(255,255,255,0.06)' : '#F8FAFC'),
-              border: holidayPauseConfig.enabled ? '1.5px solid #EA580C' : (darkMode ? '1px solid rgba(255,255,255,0.12)' : '1px solid #CBD5E1'),
-              borderRadius: 14,
-              padding: '7px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              boxShadow: holidayPauseConfig.enabled ? '0 4px 14px rgba(234,88,12,0.18)' : 'var(--shadow-sm)',
-              transition: 'all 0.2s ease',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Calendar size={16} color={holidayPauseConfig.enabled ? '#EA580C' : 'var(--text-muted)'} />
               <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: holidayPauseConfig.enabled ? '#EA580C' : 'var(--text-heading)' }}>
-                  {holidayPauseConfig.enabled ? holidayPauseConfig.holidayName : 'Holiday Auto-Pause'}
+                <div style={{ fontSize: '0.92rem', fontWeight: 900, color: 'var(--text-heading)' }}>
+                  {parentProfile?.parentName || 'Parent'}
                 </div>
-                <div style={{ fontSize: '0.70rem', color: 'var(--text-muted)' }}>
-                  {holidayPauseConfig.enabled ? `${holidayPauseConfig.days} Days • Rollover Active` : 'Pause tomorrow, weekend, or custom'}
+                <div className="lm-mono" style={{ fontSize: '0.75rem', color: '#0D9488', fontWeight: 700 }}>
+                  +91 {parentProfile?.parentPhone || 'Registered'}
+                </div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.35 }}>
+                  {hubVillage || parentProfile?.addressDetails?.areaVillage || parentProfile?.deliveryAddress || 'Doorstep Hub'}
+                  {parentProfile?.distanceKm ? ` • ${parentProfile.distanceKm} km` : ''}
                 </div>
               </div>
-            </div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#F97316', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                Edit Hub &amp; Details <ArrowRight size={12} />
+              </div>
+            </GlassCard>
+          </div>
+        </div>
+      </div>
 
+      {/* Tab Navigation Pills */}
+      <div className="lm-tab-bar" style={{ marginBottom: 28 }}>
+        {TAB_ITEMS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
             <button
+              key={tab.id}
               type="button"
-              onClick={handleToggleHolidayPause}
-              className="card-lift"
+              onClick={() => setActiveTab(tab.id)}
+              className={isActive ? 'glass--clay' : 'glass'}
               style={{
-                width: 48,
-                height: 26,
-                borderRadius: 99,
-                background: holidayPauseConfig.enabled ? '#EA580C' : (darkMode ? 'rgba(255,255,255,0.2)' : '#CBD5E1'),
-                border: 'none',
+                background: isActive ? 'var(--grad-parent)' : undefined,
+                border: isActive ? 'none' : undefined,
+                color: isActive ? '#FFFFFF' : (darkMode ? 'rgba(255,255,255,0.82)' : '#334155'),
+                padding: '10px 18px',
+                borderRadius: 9999,
+                fontSize: '0.86rem',
+                fontFamily: 'var(--font-ui)',
+                fontWeight: 800,
                 cursor: 'pointer',
-                position: 'relative',
-                padding: 2,
-                transition: 'all 0.25s ease',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                whiteSpace: 'nowrap',
+                boxShadow: isActive ? '0 10px 26px rgba(249,115,22,0.34)' : 'none',
               }}
-              title={holidayPauseConfig.enabled ? 'Click to resume deliveries' : 'Click to pause for holidays'}
             >
-              <div style={{
-                width: 22,
-                height: 22,
-                borderRadius: '50%',
-                background: '#FFFFFF',
-                transform: holidayPauseConfig.enabled ? 'translateX(22px)' : 'translateX(0)',
-                transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
-              }} />
+              <Icon size={15} color={isActive ? '#FFFFFF' : tab.color} />
+              <span>{tab.label}</span>
+              {tab.hasLiveDot && (
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10B981', boxShadow: '0 0 8px #10B981' }} />
+              )}
             </button>
-          </div>
-        </div>
-
-        <div className="reveal reveal-delay-4" style={{ marginTop: 24, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{
-            background: 'rgba(13,148,136,0.12)',
-            color: '#0D9488',
-            border: '1.5px solid rgba(13,148,136,0.3)',
-            fontSize: '0.72rem',
-            padding: '5px 12px',
-            borderRadius: 99,
-            fontWeight: 800,
-            letterSpacing: '0.06em',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-          }}>
-            <CheckCircle2 size={13} color="#0D9488" strokeWidth={2.8} />
-            <span>MOBILE VERIFIED</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('parent-details')}
-            style={{
-              background: darkMode ? 'rgba(249,115,22,0.12)' : '#FFF7ED',
-              color: '#F97316',
-              border: '1.5px solid rgba(249,115,22,0.35)',
-              fontSize: '0.74rem',
-              padding: '5px 14px',
-              borderRadius: 99,
-              fontWeight: 800,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              transition: 'all 0.2s ease',
-              boxShadow: '0 2px 8px rgba(249,115,22,0.1)',
-            }}
-            title="View & Edit Verified Parent Details & Doorstep Pickup Address"
-          >
-            <Home size={13} color="#F97316" strokeWidth={2.4} />
-            <span>Pickup Hub:</span>
-            <span style={{ textDecoration: 'underline', color: darkMode ? '#FFF' : '#0F172A' }}>
-              {hubVillage || parentProfile?.addressDetails?.areaVillage || 'Add Pickup Address'}{parentProfile?.distanceKm ? ` (${parentProfile.distanceKm} km)` : ''}
-            </span>
-            <ArrowRight size={12} strokeWidth={2.6} />
-          </button>
-        </div>
+          );
+        })}
       </div>
-
-      <div className="reveal-scale">
-        <ParentHeroVisual />
-      </div>
-    </div>
-
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 30 }}>
-      {TAB_ITEMS.map((tab) => {
-        const Icon = tab.icon;
-        const isActive = activeTab === tab.id;
-        return (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            style={{
-              background: isActive
-                ? (darkMode ? 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)' : '#1A120B')
-                : (darkMode ? 'rgba(255, 255, 255, 0.04)' : '#FFFFFF'),
-              border: isActive
-                ? (darkMode ? '1.5px solid #F97316' : '1.5px solid #1A120B')
-                : (darkMode ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0,0,0,0.08)'),
-              color: isActive ? '#FFFFFF' : (darkMode ? 'rgba(255,255,255,0.7)' : '#475569'),
-              padding: '10px 20px',
-              borderRadius: 18,
-              fontSize: '0.88rem',
-              fontFamily: 'var(--font-ui)',
-              fontWeight: isActive ? 800 : 700,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 9,
-              whiteSpace: 'nowrap',
-              transition: 'all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              transform: isActive ? 'translateY(-2px)' : 'translateY(0)',
-              boxShadow: isActive
-                ? (darkMode ? '0 8px 24px rgba(249, 115, 22, 0.4), inset 0 1px 1px rgba(255,255,255,0.3)' : '0 8px 24px rgba(26,18,11,0.25), inset 0 1px 1px #FFFFFF')
-                : (darkMode ? 'none' : '0 2px 8px rgba(0,0,0,0.04)'),
-            }}
-          >
-            <div style={{
-              width: 24,
-              height: 24,
-              borderRadius: 8,
-              background: isActive
-                ? (darkMode ? 'rgba(255,255,255,0.2)' : 'rgba(249,115,22,0.25)')
-                : (darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'),
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: isActive ? '#FFFFFF' : tab.color,
-              transition: 'all 0.25s ease',
-              flexShrink: 0,
-            }}>
-              <Icon size={14} strokeWidth={2.4} />
-            </div>
-            <span>{tab.label}</span>
-            {tab.hasLiveDot && (
-              <span style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: '#10B981',
-                boxShadow: '0 0 8px #10B981',
-                display: 'inline-block',
-                animation: 'pulse 1.8s infinite',
-              }} />
-            )}
-          </button>
-        );
-      })}
-    </div>
-  </>
-);
+    </>
+  );
+};

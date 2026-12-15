@@ -47,6 +47,7 @@ export const TNSchoolSelector = ({
   const [crossSearchTick, setCrossSearchTick] = useState(0);
   const [totalSchoolsCount, setTotalSchoolsCount] = useState(() => getAllSchoolsCount());
   const [visibleLimit, setVisibleLimit] = useState(100);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   const containerRef = useRef(null);
   const inputRef = useRef(null);
@@ -86,6 +87,7 @@ export const TNSchoolSelector = ({
   // Reset pagination window whenever search or filters change
   useEffect(() => {
     setVisibleLimit(100);
+    setHighlightedIndex(-1);
   }, [searchQuery, selectedArea, activeBoardFilter]);
 
   // Preload all 38 districts when user types a cross-district query with few local matches
@@ -228,7 +230,7 @@ export const TNSchoolSelector = ({
     const mapsLink = schoolObj.mapsLink || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(schoolObj.name + ', ' + (schoolObj.area ? schoolObj.area + ', ' : '') + district + ', Tamil Nadu')}`;
     
     if (onSchoolChange) {
-      onSchoolChange(schoolObj.name, coords, mapsLink);
+      onSchoolChange(schoolObj.name, coords, mapsLink, false);
     }
   };
 
@@ -248,7 +250,7 @@ export const TNSchoolSelector = ({
     setIsCustomSchool(true);
     const coords = lookupTnSchoolCoordinates(val, district, customMapsLink);
     if (onSchoolChange) {
-      onSchoolChange(val, coords, customMapsLink);
+      onSchoolChange(val, coords, customMapsLink, true);
     }
   };
 
@@ -261,7 +263,7 @@ export const TNSchoolSelector = ({
     setDetectedCoords(extracted);
     const coords = lookupTnSchoolCoordinates(customSchoolName || 'Custom School', district, link);
     if (onSchoolChange) {
-      onSchoolChange(customSchoolName, coords, link);
+      onSchoolChange(customSchoolName, coords, link, true);
     }
   };
 
@@ -273,7 +275,7 @@ export const TNSchoolSelector = ({
     setCustomSchoolName(name);
     if (onSchoolChange) {
       const coords = lookupTnSchoolCoordinates(name, district, customMapsLink);
-      onSchoolChange(name, coords, customMapsLink);
+      onSchoolChange(name, coords, customMapsLink, true);
     }
   };
 
@@ -403,7 +405,7 @@ export const TNSchoolSelector = ({
             }}
           >
             {TN_DISTRICTS_2026.map(d => (
-              <option key={d} value={d} style={{ background: '#1A120B', color: '#FFF' }}>
+              <option key={d} value={d} style={{ background: darkMode ? '#1A120B' : '#FFFFFF', color: darkMode ? '#FFFFFF' : '#0F172A' }}>
                 {d}
               </option>
             ))}
@@ -462,6 +464,11 @@ export const TNSchoolSelector = ({
             <input
               ref={inputRef}
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={isDropdownOpen}
+              aria-controls="lm-tn-school-listbox"
+              aria-label={`Search school in ${district}`}
               value={isCustomSchool ? (customSchoolName || '➕ Unlisted / Custom School') : searchQuery}
               onChange={(e) => {
                 const nextVal = e.target.value;
@@ -469,17 +476,30 @@ export const TNSchoolSelector = ({
                 if (isUserCustomChoice) setIsUserCustomChoice(false);
                 setSearchQuery(nextVal);
                 if (selectedSchool && nextVal !== selectedSchool && onSchoolChange) {
-                  onSchoolChange('', null, '');
+                  onSchoolChange('', null, '', false);
                 }
                 setIsDropdownOpen(true);
               }}
               onFocus={() => setIsDropdownOpen(true)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') setIsDropdownOpen(false);
-                if (e.key === 'Enter') {
+                const maxIndex = Math.min(filteredSchools.length, visibleLimit) - 1;
+                if (e.key === 'Escape') {
+                  setIsDropdownOpen(false);
+                } else if (e.key === 'ArrowDown') {
                   e.preventDefault();
-                  if (filteredSchools.length > 0) {
-                    selectSchoolItem(filteredSchools[0]);
+                  setIsDropdownOpen(true);
+                  setHighlightedIndex((prev) => (maxIndex < 0 ? -1 : prev < maxIndex ? prev + 1 : 0));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setHighlightedIndex((prev) => (maxIndex < 0 ? -1 : prev > 0 ? prev - 1 : maxIndex));
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const target =
+                    highlightedIndex >= 0 && filteredSchools[highlightedIndex]
+                      ? filteredSchools[highlightedIndex]
+                      : filteredSchools[0];
+                  if (target) {
+                    selectSchoolItem(target);
                   }
                 }
               }}
@@ -521,7 +541,7 @@ export const TNSchoolSelector = ({
                   onClick={() => {
                     setSearchQuery('');
                     setIsCustomSchool(false);
-                    if (onSchoolChange) onSchoolChange('', null, '');
+                    if (onSchoolChange) onSchoolChange('', null, '', false);
                     setIsDropdownOpen(true);
                     inputRef.current?.focus();
                   }}
@@ -678,7 +698,7 @@ export const TNSchoolSelector = ({
                     }}
                   >
                     {availableAreas.map(a => (
-                      <option key={a} value={a} style={{ background: '#1A120B', color: '#FFF' }}>
+                      <option key={a} value={a} style={{ background: darkMode ? '#1A120B' : '#FFFFFF', color: darkMode ? '#FFFFFF' : '#0F172A' }}>
                         {a}
                       </option>
                     ))}
@@ -709,14 +729,17 @@ export const TNSchoolSelector = ({
                   <SkeletonCardList rows={4} darkMode={darkMode} />
                 </div>
               ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div id="lm-tn-school-listbox" role="listbox" aria-label={`Schools in ${district}`} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {filteredSchools.slice(0, visibleLimit).map((schoolItem, idx) => {
                   const isSelected = selectedSchool === schoolItem.name && !isCustomSchool;
+                  const isHighlighted = highlightedIndex === idx;
                   const badge = getBoardBadgeStyle(schoolItem.board);
 
                   return (
                     <div
                       key={`${schoolItem.name}__${schoolItem.area || ''}__${idx}`}
+                      role="option"
+                      aria-selected={isSelected}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         selectSchoolItem(schoolItem);
@@ -729,9 +752,11 @@ export const TNSchoolSelector = ({
                         padding: '8px 10px',
                         borderRadius: 8,
                         cursor: 'pointer',
-                        background: isSelected 
+                        background: isSelected
                           ? (darkMode ? 'rgba(249,115,22,0.22)' : '#FFEDD5')
-                          : 'transparent',
+                          : isHighlighted
+                            ? (darkMode ? 'rgba(255,255,255,0.08)' : '#F1F5F9')
+                            : 'transparent',
                         border: isSelected ? '1px solid rgba(249,115,22,0.45)' : '1px solid transparent',
                         transition: 'background 0.15s ease',
                       }}

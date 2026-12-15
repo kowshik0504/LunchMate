@@ -2,23 +2,11 @@ import React from 'react';
 import parentHeroImg from '../assets/parent_hero_3d.jpg';
 import { Utensils } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
+import { useCardTilt } from '../utils/tiltVisual';
 
 export const ParentHeroVisual = () => {
   const { darkMode } = useAppState();
-  const containerRef = React.useRef(null);
-
-  const handleMouseMove = (e) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const dx = ((e.clientX - rect.left) / rect.width  - 0.5) * 2;
-    const dy = ((e.clientY - rect.top)  / rect.height - 0.5) * 2;
-    el.style.transform = `perspective(900px) rotateX(${-dy * 5}deg) rotateY(${dx * 5}deg) scale(1.01)`;
-  };
-  const handleMouseLeave = () => {
-    if (containerRef.current)
-      containerRef.current.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg) scale(1)';
-  };
+  const { tiltStyle, handleMouseMove, handleMouseLeave } = useCardTilt(10);
 
   return (
     <div style={{ position: 'relative', width: '100%', maxWidth: 500, margin: '0 auto' }}
@@ -33,9 +21,9 @@ export const ParentHeroVisual = () => {
       }} />
 
       {/* Card */}
-      <div ref={containerRef} style={{
+      <div style={{
         position: 'relative', zIndex: 1, borderRadius: 28, overflow: 'hidden',
-        transition: 'transform 0.15s ease-out',
+        ...tiltStyle,
         cursor: 'default',
         boxShadow: '0 24px 72px rgba(249,115,22,0.15), 0 4px 20px rgba(249,115,22,0.1)',
         border: '1px solid rgba(249,115,22,0.15)',

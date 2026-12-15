@@ -93,17 +93,31 @@ export const subscriptionPlans = [
     ]
   },
   {
-    id: 'quarterly',
-    name: '60-Day Term Pass (Same Driver Lock)',
-    pricePerDay: '₹35/day',
-    discount: 'Save ₹420 vs Standard',
+    id: 'quarterly_standard',
+    name: '60-Day Quarterly Standard Pass (Main + Backup Driver)',
+    pricePerDay: '₹38/day',
+    discount: 'Save ₹240 vs Standard',
     popular: false,
-    badge: 'BEST VALUE (3 MONTHS)',
+    badge: 'QUARTERLY STANDARD',
     features: [
-      'Permanent same driver lock all term',
-      'Lowest rate: Only ₹35/day across 60 days',
-      '8 Free emergency holiday pause days',
-      'School reception priority handover'
+      'Confirmed Main Driver + Backup Driver lock all term',
+      'Only ₹38/day across 60 school days',
+      '5 Free Emergency Holiday Passes included',
+      'School gate OTP priority handover'
+    ]
+  },
+  {
+    id: 'quarterly_premium',
+    name: '60-Day Quarterly Premium Pass (Solo 1:1 + Backup Driver)',
+    pricePerDay: '₹48/day',
+    discount: 'Save ₹600 vs VIP',
+    popular: false,
+    badge: 'QUARTERLY PREMIUM',
+    features: [
+      'Solo 1:1 Main Driver + Dedicated Backup Driver',
+      'Guaranteed 10-min lunch bell window at ₹48/day',
+      '5 Free Emergency Holiday Passes included',
+      '₹5,000 transit & tiffin cover + reception handover'
     ]
   },
   {

@@ -1,55 +1,89 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  ShieldCheck, CheckCircle2, Lock, ArrowRight, X, Clock, 
-  MapPin, Smartphone, QrCode, Copy, Check, ExternalLink
+import {
+  ShieldCheck, CheckCircle2, ArrowRight, X, Clock,
+  Smartphone, QrCode, Copy, Check, ExternalLink, AlertCircle
 } from 'lucide-react';
-import { resolveApiBaseUrl } from '../services/otpService';
+import { UpiQrCode } from './ui/UpiQrCode';
 import { BlockingLoaderOverlay, CircularSpinner } from './ui/Loaders';
+import { createYoupiEscrowCharge, verifyYoupiUtrPayment, cancelYoupiEscrowCharge } from '../services/paymentService';
 
-export const PaymentEscrowModal = ({ 
-  isOpen, 
-  onClose, 
-  plan, 
-  breakdown, 
-  parentProfile, 
-  onPaymentSuccess, 
-  darkMode = true 
+/**
+ * Fallback/quick-renewal escrow modal backed by real PostgreSQL YouPI charge & UTR verification.
+ */
+export const PaymentEscrowModal = ({
+  isOpen,
+  onClose,
+  plan,
+  breakdown,
+  parentProfile,
+  onPaymentSuccess,
+  darkMode = true
 }) => {
-  const [paymentMode, setPaymentMode] = useState('qr'); // 'qr' | 'apps' | 'utr'
-  const [selectedApp, setSelectedApp] = useState('gpay'); // 'gpay' | 'phonepe' | 'paytm' | 'bhim'
+  const [paymentMode, setPaymentMode] = useState('qr');
+  const [selectedApp, setSelectedApp] = useState('gpay');
   const [utrInput, setUtrInput] = useState('');
   const [utrError, setUtrError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [copiedVpa, setCopiedVpa] = useState(false);
-  const [timerSeconds, setTimerSeconds] = useState(599); // 10-minute countdown
-  const [activeTxnId, setActiveTxnId] = useState(() => `YOUPI_${Date.now().toString().slice(-8)}`);
+  const [timerSeconds, setTimerSeconds] = useState(900);
+  const [chargeData, setChargeData] = useState(null);
+  const [verifiedData, setVerifiedData] = useState(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || !plan || !breakdown) {
       setIsSuccess(false);
       setIsProcessing(false);
-      setTimerSeconds(599);
+      setTimerSeconds(900);
       setPaymentMode('qr');
       setUtrInput('');
       setUtrError('');
-      return;
+      setChargeData(null);
+      setVerifiedData(null);
+      setTermsAccepted(false);
+      return undefined;
     }
-    setActiveTxnId(`YOUPI_${Date.now().toString().slice(-8)}`);
+
     const interval = setInterval(() => {
-      setTimerSeconds(prev => (prev > 0 ? prev - 1 : 0));
+      setTimerSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
-  }, [isOpen]);
+  }, [isOpen, plan, breakdown]);
 
-  // Meaningful doorstep label that never gets truncated to just "No : 92"
+  useEffect(() => {
+    if (!isOpen || !plan || !breakdown || !termsAccepted || chargeData) return undefined;
+
+    let active = true;
+    createYoupiEscrowCharge({
+      parentPhone: parentProfile?.parentPhone,
+      parentName: parentProfile?.parentName,
+      studentName: parentProfile?.studentName,
+      schoolName: parentProfile?.schoolName,
+      schoolDistrict: parentProfile?.schoolDistrict,
+      lunchTime: parentProfile?.lunchTime,
+      distanceKm: breakdown?.totalDistance || parentProfile?.distanceKm || 3.0,
+      plan,
+      termsAccepted: true,
+    })
+      .then((res) => {
+        if (active) setChargeData(res);
+      })
+      .catch((err) => {
+        if (active) setUtrError(err?.message || 'Unable to initialize YouPI checkout in database.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, plan, breakdown, termsAccepted, chargeData, parentProfile?.parentPhone]);
+
   const doorstepLabel = useMemo(() => {
     if (parentProfile?.addressDetails?.doorStreet && parentProfile?.addressDetails?.areaVillage) {
       return `${parentProfile.addressDetails.doorStreet}, ${parentProfile.addressDetails.areaVillage}`;
     }
     if (parentProfile?.deliveryAddress) {
-      const parts = parentProfile.deliveryAddress.split(' - ')[0];
-      return parts;
+      return parentProfile.deliveryAddress.split(' - ')[0];
     }
     return 'Registered Doorstep Pickup';
   }, [parentProfile]);
@@ -62,9 +96,13 @@ export const PaymentEscrowModal = ({
   const minutes = Math.floor(timerSeconds / 60);
   const seconds = timerSeconds % 60;
   const formattedTime = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-
-  const escrowVpa = 'lunchmate.escrow@icici';
-  const upiDeepLink = `upi://pay?pa=${escrowVpa}&pn=LunchMate%20RBI%20Escrow&am=${breakdown.finalPayable}&cu=INR&tn=${encodeURIComponent(plan.name || 'LunchMate Pass')}`;
+  const payableAmount = chargeData?.amount ?? breakdown.finalPayable;
+  const escrowVpa = chargeData?.upiVpa || 'lunchmate.escrow@icici';
+  const activeTxnId = chargeData?.charge?.txnId || '';
+  const upiDeepLink =
+    chargeData?.upiDeepLink ||
+    chargeData?.upiIntentString ||
+    `upi://pay?pa=${encodeURIComponent(escrowVpa)}&pn=LunchMate%20Escrow&am=${Number(payableAmount || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(plan.name || 'LunchMate Pass')}`;
 
   const handleCopyVpa = () => {
     if (navigator.clipboard) {
@@ -74,82 +112,89 @@ export const PaymentEscrowModal = ({
     }
   };
 
+  const handleDismissUnpaid = async () => {
+    if (activeTxnId && parentProfile?.parentPhone) {
+      cancelYoupiEscrowCharge({ parentPhone: parentProfile.parentPhone, txnId: activeTxnId }).catch(() => {});
+    }
+    onClose();
+  };
+
   const handlePay = async () => {
     setUtrError('');
-    if (paymentMode === 'utr') {
-      const cleanUtr = utrInput.replace(/\D/g, '');
-      if (cleanUtr.length !== 12) {
-        setUtrError('Please enter a valid 12-digit UPI UTR reference number.');
-        return;
-      }
+    if (!termsAccepted) {
+      setUtrError('Please accept the LunchMate Terms & Conditions before proceeding.');
+      return;
+    }
+    const cleanUtr = utrInput.replace(/\D/g, '');
+    if (Number(payableAmount) > 0 && cleanUtr.length !== 12) {
+      setUtrError('Please enter your genuine 12-digit UPI UTR reference number.');
+      return;
     }
 
     setIsProcessing(true);
-    let assignedTxnId = activeTxnId;
-
     try {
-      // 1. Call YouPI Pay-In Charge Creation (0% Platform Fee Gateway)
-      const apiBase = resolveApiBaseUrl();
-      const res = await fetch(`${apiBase}/api/payments/youpi/create-charge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: breakdown.finalPayable,
-          planName: plan.name,
-          days: plan.days,
-          parentPhone: parentProfile?.parentPhone || '',
-          studentName: parentProfile?.studentName || 'Student',
-        }),
-      });
-      const data = await res.json();
-      if (data && data.charge) {
-        assignedTxnId = data.charge.txnId;
-        setActiveTxnId(data.charge.txnId);
+      let txnIdToVerify = activeTxnId;
+      if (!txnIdToVerify) {
+        const created = await createYoupiEscrowCharge({
+          parentPhone: parentProfile?.parentPhone,
+          parentName: parentProfile?.parentName,
+          studentName: parentProfile?.studentName,
+          schoolName: parentProfile?.schoolName,
+          schoolDistrict: parentProfile?.schoolDistrict,
+          lunchTime: parentProfile?.lunchTime,
+          distanceKm: totalDistance,
+          plan,
+          termsAccepted: true,
+        });
+        setChargeData(created);
+        txnIdToVerify = created?.charge?.txnId;
       }
 
-      // 2. Call YouPI UTR Verification / Automatic Bank Notification Reconciliation
-      const cleanUtr = utrInput.replace(/\D/g, '') || `${Date.now().toString().slice(-6)}${Math.floor(100000 + Math.random() * 900000)}`;
-      await fetch(`${apiBase}/api/payments/youpi/verify-utr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          txnId: assignedTxnId,
-          utrNumber: cleanUtr,
-          amount: breakdown.finalPayable,
-        }),
+      const verified = await verifyYoupiUtrPayment({
+        parentPhone: parentProfile?.parentPhone,
+        txnId: txnIdToVerify,
+        utrNumber: cleanUtr,
+        amount: payableAmount,
       });
+
+      if (!verified?.verified && !verified?.isPaid) {
+        throw new Error(verified?.message || 'Backend payment verification was not confirmed.');
+      }
+
+      setVerifiedData(verified);
+      setIsSuccess(true);
     } catch (err) {
-      console.warn('YouPI backend sync fallback:', err);
+      setIsSuccess(false);
+      setUtrError(err?.message || 'YouPI payment verification failed. Status remains Unpaid.');
     } finally {
-      setTimeout(() => {
-        setIsProcessing(false);
-        setIsSuccess(true);
-      }, 800);
+      setIsProcessing(false);
     }
   };
 
   const handleCompleteAndGo = () => {
-    if (onPaymentSuccess) {
+    if (onPaymentSuccess && (verifiedData?.isPaid || verifiedData?.verified)) {
       onPaymentSuccess({
         plan,
         breakdown,
-        daysPaid: plan.days,
-        txnId: activeTxnId || `YOUPI_${Date.now().toString().slice(-8)}`,
+        txnId: verifiedData?.data?.txnId || activeTxnId,
+        utrNumber: verifiedData?.data?.utrNumber || utrInput.replace(/\D/g, ''),
+        termsAcceptedAt: new Date().toISOString(),
+        dbResponse: verifiedData,
       });
     }
     onClose();
   };
 
   const UPI_APPS = [
-    { id: 'gpay', name: 'Google Pay', subtitle: 'Pay with Tez UPI', color: '#4285F4', bg: 'rgba(66, 133, 244, 0.12)', border: 'rgba(66, 133, 244, 0.35)' },
-    { id: 'phonepe', name: 'PhonePe', subtitle: 'Fast UPI Payment', color: '#5F259F', bg: 'rgba(95, 37, 159, 0.12)', border: 'rgba(95, 37, 159, 0.35)' },
-    { id: 'paytm', name: 'Paytm UPI', subtitle: 'Instant Wallet & UPI', color: '#00BAF2', bg: 'rgba(0, 186, 242, 0.12)', border: 'rgba(0, 186, 242, 0.35)' },
-    { id: 'bhim', name: 'BHIM UPI', subtitle: 'NPCI Official App', color: '#007A3D', bg: 'rgba(0, 122, 61, 0.12)', border: 'rgba(0, 122, 61, 0.35)' },
+    { id: 'gpay', name: 'Google Pay', subtitle: 'Pay with Tez UPI' },
+    { id: 'phonepe', name: 'PhonePe', subtitle: 'Fast UPI Payment' },
+    { id: 'paytm', name: 'Paytm UPI', subtitle: 'Instant Wallet & UPI' },
+    { id: 'bhim', name: 'BHIM UPI', subtitle: 'NPCI Official App' },
   ];
 
   return (
-    <div 
-      onClick={() => { if (!isProcessing) onClose(); }}
+    <div
+      onClick={() => { if (!isProcessing && !isSuccess) handleDismissUnpaid(); }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -163,725 +208,221 @@ export const PaymentEscrowModal = ({
         padding: '24px 16px',
         overflowY: 'auto',
         boxSizing: 'border-box',
-        animation: 'fadeIn 0.2s ease'
       }}
     >
-      <div 
+      <div
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(94vw, 500px)',
           margin: 'auto',
           maxHeight: 'min(92dvh, 840px)',
           overflowY: 'auto',
-          background: darkMode 
-            ? 'linear-gradient(150deg, #1C130D 0%, #111520 100%)' 
-            : 'linear-gradient(150deg, #FFFFFF 0%, #FFF9F3 100%)',
-          border: darkMode ? '1.5px solid rgba(249, 115, 22, 0.4)' : '1.5px solid rgba(249, 115, 22, 0.35)',
+          background: darkMode ? 'linear-gradient(150deg, #1C130D 0%, #111520 100%)' : 'linear-gradient(150deg, #FFFFFF 0%, #FFF9F3 100%)',
+          border: '1.5px solid rgba(249, 115, 22, 0.4)',
           borderRadius: 24,
-          boxShadow: '0 24px 60px rgba(0,0,0,0.65), 0 0 32px rgba(249,115,22,0.18)',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
           padding: 'clamp(16px, 3.5vw, 24px)',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
           position: 'relative',
-          boxSizing: 'border-box'
+          boxSizing: 'border-box',
         }}
       >
         <BlockingLoaderOverlay
           isVisible={isProcessing}
           darkMode={darkMode}
-          title="Reconciling with YouPI Escrow Node..."
-          subtitle="Securing your pass payment and issuing instant verified activation"
+          title="Verifying YouPI Payment with Database..."
+          subtitle="Checking UTR uniqueness and locking pass in LunchMate Escrow"
         />
 
-        {/* Sticky Modal Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)',
-          paddingBottom: 12,
-          gap: 12
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <div style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: 'linear-gradient(135deg, #10B981, #059669)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#FFF',
-              flexShrink: 0,
-              boxShadow: '0 4px 12px rgba(16,185,129,0.3)'
-            }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.06)', paddingBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: 'linear-gradient(135deg, #10B981, #059669)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFF' }}>
               <ShieldCheck size={20} />
             </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{
-                fontSize: '0.98rem',
-                fontWeight: 900,
-                color: darkMode ? '#FEFEFE' : '#0F172A',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}>
+            <div>
+              <div style={{ fontSize: '0.98rem', fontWeight: 900, color: darkMode ? '#FEFEFE' : '#0F172A' }}>
                 LunchMate Escrow Checkout
               </div>
-              <div style={{
-                fontSize: '0.72rem',
-                color: '#10B981',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4
-              }}>
-                <span>⚡ YouPI 0% Pay-In • RazorpayX Driver Escrow</span>
+              <div style={{ fontSize: '0.72rem', color: '#10B981', fontWeight: 700 }}>
+                ⚡ YouPI 0% Pay-In • PostgreSQL Verified
               </div>
             </div>
           </div>
 
           {!isProcessing && !isSuccess && (
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                background: darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
-                border: 'none',
-                color: darkMode ? '#CBD5E1' : '#64748B',
-                width: 30,
-                height: 30,
-                borderRadius: '50%',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-                transition: 'all 0.15s ease'
-              }}
-              title="Close modal"
-            >
+            <button type="button" onClick={handleDismissUnpaid} style={{ background: 'rgba(255,255,255,0.08)', border: 'none', color: '#CBD5E1', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Close modal">
               <X size={16} />
             </button>
           )}
         </div>
 
-        {/* STEP A: PAYMENT FORM */}
-        {!isSuccess && (
+        {!isSuccess ? (
           <>
-            {/* Order Summary Card */}
-            <div style={{
-              background: darkMode ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
-              border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
-              borderRadius: 16,
-              padding: '14px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ fontSize: '0.96rem', fontWeight: 900, color: '#F97316' }}>
-                  {plan.name}
-                </span>
-                <span style={{
-                  fontSize: '0.76rem',
-                  background: 'rgba(16,185,129,0.15)',
-                  color: '#10B981',
-                  padding: '2px 8px',
-                  borderRadius: 6,
-                  fontWeight: 800,
-                  whiteSpace: 'nowrap'
-                }}>
-                  {plan.days} School Days
-                </span>
+            <div style={{ background: darkMode ? 'rgba(255,255,255,0.03)' : '#F8FAFC', borderRadius: 16, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '0.96rem', fontWeight: 900, color: '#F97316' }}>{plan.name}</span>
+                <span style={{ fontSize: '0.76rem', background: 'rgba(16,185,129,0.15)', color: '#10B981', padding: '2px 8px', borderRadius: 6, fontWeight: 800 }}>{plan.days} Days</span>
               </div>
-
-              {/* Full Doorstep & School Route Display */}
-              <div style={{
-                background: darkMode ? 'rgba(0,0,0,0.3)' : '#FFFFFF',
-                padding: '10px 12px',
-                borderRadius: 12,
-                border: darkMode ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.06)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 5
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.76rem' }}>
-                  <span style={{ color: '#10B981', fontWeight: 800, flexShrink: 0 }}>📍 Doorstep:</span>
-                  <span style={{
-                    color: darkMode ? '#F1F5F9' : '#1E293B',
-                    fontWeight: 700,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap'
-                  }}>
-                    {doorstepLabel}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.76rem' }}>
-                  <span style={{ color: '#EA580C', fontWeight: 800, flexShrink: 0 }}>🏫 Destination:</span>
-                  <span style={{
-                    color: darkMode ? '#F1F5F9' : '#1E293B',
-                    fontWeight: 700,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap'
-                  }}>
-                    {schoolLabel}
-                  </span>
-                  <span style={{
-                    marginLeft: 'auto',
-                    background: 'rgba(249,115,22,0.14)',
-                    color: '#EA580C',
-                    padding: '1px 6px',
-                    borderRadius: 5,
-                    fontSize: '0.70rem',
-                    fontWeight: 800,
-                    whiteSpace: 'nowrap'
-                  }}>
-                    {totalDistance} km
-                  </span>
-                </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                {doorstepLabel} ➔ {schoolLabel} ({totalDistance} km)
               </div>
-
-              {/* Pricing Breakdown */}
-              <div style={{
-                borderTop: darkMode ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E2E8F0',
-                paddingTop: 8,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                fontSize: '0.8rem'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>Base Plan ({plan.days} days @ ₹{plan.basePricePerDay}/day):</span>
-                  <span>₹{plan.basePricePerDay * plan.days}</span>
-                </div>
-                {breakdown.distanceSurcharge > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#F97316' }}>
-                    <span>Distance Surcharge (+{breakdown.extraKm} km @ ₹8/km):</span>
-                    <span>+₹{breakdown.distanceSurcharge * plan.days}</span>
-                  </div>
-                )}
-                {breakdown.walletCreditUsed > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#10B981', fontWeight: 700 }}>
-                    <span>Wallet Rollover Applied:</span>
-                    <span>-₹{breakdown.walletCreditUsed}</span>
-                  </div>
-                )}
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  color: darkMode ? '#FFF' : '#0F172A',
-                  fontWeight: 900,
-                  fontSize: '1.02rem',
-                  borderTop: darkMode ? '1px dashed rgba(255,255,255,0.18)' : '1px dashed #CBD5E1',
-                  paddingTop: 6,
-                  marginTop: 2
-                }}>
-                  <span>Total Payable via Escrow:</span>
-                  <span style={{ color: '#F97316' }}>₹{breakdown.finalPayable}</span>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.02rem', paddingTop: 6, borderTop: '1px dashed rgba(148,163,184,0.3)' }}>
+                <span>Total Payable via Escrow:</span>
+                <span style={{ color: '#F97316' }}>₹{payableAmount}</span>
               </div>
             </div>
 
-            {/* Payment Mode Selector Tabs (Responsive 3-way toggle) */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: 6,
-              background: darkMode ? 'rgba(0,0,0,0.3)' : '#F1F5F9',
-              padding: 4,
-              borderRadius: 12
-            }}>
-              <button
-                type="button"
-                onClick={() => setPaymentMode('qr')}
-                style={{
-                  background: paymentMode === 'qr'
-                    ? (darkMode ? '#F97316' : '#EA580C')
-                    : 'transparent',
-                  color: paymentMode === 'qr' ? '#FFF' : 'var(--text-muted)',
-                  border: 'none',
-                  borderRadius: 9,
-                  padding: '8px 6px',
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                <QrCode size={13} /> YouPI QR
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMode('apps')}
-                style={{
-                  background: paymentMode === 'apps'
-                    ? (darkMode ? '#F97316' : '#EA580C')
-                    : 'transparent',
-                  color: paymentMode === 'apps' ? '#FFF' : 'var(--text-muted)',
-                  border: 'none',
-                  borderRadius: 9,
-                  padding: '8px 6px',
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                <Smartphone size={13} /> UPI Apps
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMode('utr')}
-                style={{
-                  background: paymentMode === 'utr'
-                    ? (darkMode ? '#F97316' : '#EA580C')
-                    : 'transparent',
-                  color: paymentMode === 'utr' ? '#FFF' : 'var(--text-muted)',
-                  border: 'none',
-                  borderRadius: 9,
-                  padding: '8px 6px',
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                <CheckCircle2 size={13} /> 12-Digit UTR
-              </button>
-            </div>
-
-            {/* MODE 1: UPI QR CODE */}
-            {paymentMode === 'qr' && (
-              <div style={{
-                background: darkMode ? 'rgba(0,0,0,0.35)' : '#FFFFFF',
-                border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #CBD5E1',
-                borderRadius: 16,
-                padding: '16px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 12
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    Scan with Any UPI App
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.74rem', color: '#EF4444', fontWeight: 800 }}>
-                    <Clock size={13} /> Expires in {formattedTime}
-                  </div>
+            {Number(payableAmount) > 0 && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, background: darkMode ? 'rgba(0,0,0,0.3)' : '#F1F5F9', padding: 4, borderRadius: 12 }}>
+                  {[
+                    { id: 'qr', label: 'YouPI QR', icon: QrCode },
+                    { id: 'apps', label: 'UPI Apps', icon: Smartphone },
+                    { id: 'utr', label: '12-Digit UTR', icon: CheckCircle2 },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const active = paymentMode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPaymentMode(tab.id)}
+                        style={{ background: active ? '#F97316' : 'transparent', color: active ? '#FFF' : 'var(--text-muted)', border: 'none', borderRadius: 9, padding: '8px 6px', fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
+                      >
+                        <Icon size={13} /> {tab.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {/* Clean Centered QR Code */}
-                <div style={{
-                  width: 175,
-                  height: 175,
-                  background: '#FFFFFF',
-                  borderRadius: 16,
-                  padding: 12,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-                  boxSizing: 'border-box'
-                }}>
-                  <svg width="125" height="125" viewBox="0 0 100 100" fill="#0F172A">
-                    {/* Corner Position Detection Squares */}
-                    <rect x="5" y="5" width="25" height="25" fill="#0F172A" rx="4" />
-                    <rect x="9" y="9" width="17" height="17" fill="#FFFFFF" rx="2" />
-                    <rect x="13" y="13" width="9" height="9" fill="#F97316" rx="1" />
-
-                    <rect x="70" y="5" width="25" height="25" fill="#0F172A" rx="4" />
-                    <rect x="74" y="9" width="17" height="17" fill="#FFFFFF" rx="2" />
-                    <rect x="78" y="13" width="9" height="9" fill="#F97316" rx="1" />
-
-                    <rect x="5" y="70" width="25" height="25" fill="#0F172A" rx="4" />
-                    <rect x="9" y="74" width="17" height="17" fill="#FFFFFF" rx="2" />
-                    <rect x="13" y="78" width="9" height="9" fill="#F97316" rx="1" />
-
-                    {/* QR Data Matrix */}
-                    <rect x="36" y="8" width="6" height="6" />
-                    <rect x="46" y="8" width="6" height="6" />
-                    <rect x="56" y="8" width="6" height="6" />
-                    <rect x="36" y="18" width="6" height="6" />
-                    <rect x="50" y="20" width="8" height="8" fill="#10B981" />
-                    <rect x="10" y="38" width="6" height="6" />
-                    <rect x="22" y="38" width="6" height="6" />
-                    <rect x="36" y="38" width="8" height="8" />
-                    <rect x="50" y="38" width="6" height="6" />
-                    <rect x="62" y="38" width="6" height="6" />
-                    <rect x="74" y="38" width="8" height="8" />
-                    <rect x="86" y="38" width="6" height="6" />
-
-                    <rect x="38" y="52" width="6" height="6" />
-                    <rect x="48" y="52" width="6" height="6" />
-                    <rect x="58" y="52" width="6" height="6" />
-                    <rect x="70" y="52" width="6" height="6" />
-                    <rect x="82" y="52" width="8" height="8" />
-
-                    <rect x="38" y="66" width="6" height="6" />
-                    <rect x="48" y="66" width="8" height="8" />
-                    <rect x="62" y="66" width="6" height="6" />
-                    <rect x="76" y="66" width="6" height="6" />
-
-                    <rect x="38" y="80" width="6" height="6" />
-                    <rect x="52" y="80" width="6" height="6" />
-                    <rect x="66" y="80" width="6" height="6" />
-                    <rect x="80" y="80" width="6" height="6" />
-                  </svg>
-
-                  <div style={{
-                    fontSize: '0.66rem',
-                    fontFamily: 'monospace',
-                    fontWeight: 800,
-                    color: '#0F172A',
-                    marginTop: 4,
-                    letterSpacing: '0.01em',
-                    background: '#F1F5F9',
-                    padding: '2px 8px',
-                    borderRadius: 5
-                  }}>
-                    ₹{breakdown.finalPayable} via UPI
-                  </div>
-                </div>
-
-                {/* Verified VPA with Copy Button */}
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  background: darkMode ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                  border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
-                  borderRadius: 10,
-                  padding: '7px 12px',
-                  boxSizing: 'border-box'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.74rem' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>UPI ID:</span>
-                    <strong style={{ color: darkMode ? '#FEFEFE' : '#0F172A', fontFamily: 'monospace' }}>
-                      {escrowVpa}
-                    </strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyVpa}
-                    style={{
-                      background: copiedVpa ? '#10B981' : (darkMode ? 'rgba(249,115,22,0.18)' : '#FFEDD5'),
-                      color: copiedVpa ? '#FFF' : '#EA580C',
-                      border: 'none',
-                      borderRadius: 6,
-                      padding: '3px 9px',
-                      fontSize: '0.70rem',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 4
-                    }}
-                  >
-                    {copiedVpa ? <Check size={11} /> : <Copy size={11} />}
-                    <span>{copiedVpa ? 'Copied!' : 'Copy'}</span>
-                  </button>
-                </div>
-
-                {/* Supported UPI Apps Pills */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  {['GPay', 'PhonePe', 'Paytm', 'BHIM UPI'].map((appName) => (
-                    <span key={appName} style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '3px 8px',
-                      borderRadius: 6,
-                      background: darkMode ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-                      border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
-                      color: darkMode ? '#E2E8F0' : '#475569'
-                    }}>
-                      {appName}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* MODE 2: 1-CLICK UPI APPS */}
-            {paymentMode === 'apps' && (
-              <div style={{
-                background: darkMode ? 'rgba(0,0,0,0.35)' : '#FFFFFF',
-                border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #CBD5E1',
-                borderRadius: 16,
-                padding: '16px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10
-              }}>
-                <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Select Installed UPI App
-                </div>
-
-                <div className="lm-grid-2-compact">
-                  {UPI_APPS.map((app) => (
-                    <div
-                      key={app.id}
-                      onClick={() => setSelectedApp(app.id)}
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: 12,
-                        background: selectedApp === app.id
-                          ? (darkMode ? 'rgba(249,115,22,0.18)' : '#FFF7ED')
-                          : (darkMode ? 'rgba(255,255,255,0.04)' : '#F8FAFC'),
-                        border: selectedApp === app.id
-                          ? '1.5px solid #F97316'
-                          : (darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0'),
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '0.86rem', fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A' }}>
-                          {app.name}
-                        </span>
-                        {selectedApp === app.id && (
-                          <CheckCircle2 size={15} color="#F97316" strokeWidth={2.5} />
-                        )}
-                      </div>
-                      <span style={{ fontSize: '0.70rem', color: 'var(--text-muted)' }}>
-                        {app.subtitle}
-                      </span>
+                {paymentMode === 'qr' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '0.74rem', fontWeight: 800 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>SCAN WITH ANY UPI APP</span>
+                      <span style={{ color: '#EF4444' }}><Clock size={12} /> {formattedTime}</span>
                     </div>
-                  ))}
-                </div>
-
-                <div style={{
-                  fontSize: '0.72rem',
-                  color: 'var(--text-muted)',
-                  textAlign: 'center',
-                  marginTop: 4
-                }}>
-                  Tapping Pay will launch your chosen UPI app directly to complete the ₹{breakdown.finalPayable} authorization.
-                </div>
-              </div>
-            )}
-
-            {/* MODE 3: 12-DIGIT UTR BANK REFERENCE VERIFICATION */}
-            {paymentMode === 'utr' && (
-              <div style={{
-                background: darkMode ? 'rgba(0,0,0,0.35)' : '#FFFFFF',
-                border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #CBD5E1',
-                borderRadius: 16,
-                padding: '16px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12
-              }}>
-                <div>
-                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#F97316', textTransform: 'uppercase', marginBottom: 4 }}>
-                    Manual 12-Digit UTR Verification (YouPI Gateway)
+                    {termsAccepted ? (
+                      <>
+                        <UpiQrCode value={upiDeepLink} amount={payableAmount} size={160} />
+                        <a
+                          href={upiDeepLink}
+                          style={{ fontSize: '0.76rem', fontWeight: 800, color: '#2563EB', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <ExternalLink size={13} /> Open UPI App Directly (₹{payableAmount})
+                        </a>
+                      </>
+                    ) : (
+                      <div style={{ width: '100%', padding: '18px 14px', borderRadius: 14, border: '1.5px dashed rgba(249,115,22,0.45)', background: darkMode ? 'rgba(249,115,22,0.08)' : '#FFF7ED', textAlign: 'center', fontSize: '0.8rem', fontWeight: 700, color: '#EA580C' }}>
+                        Accept the Terms &amp; Conditions below to generate your live YouPI QR &amp; Escrow deep-link.
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: '0.76rem', padding: '6px 10px', borderRadius: 10, background: 'rgba(148,163,184,0.1)' }}>
+                      <strong style={{ fontFamily: 'monospace' }}>{escrowVpa}</strong>
+                      <button type="button" onClick={handleCopyVpa} style={{ border: 'none', background: copiedVpa ? '#10B981' : '#F97316', color: '#FFF', borderRadius: 6, padding: '3px 8px', fontSize: '0.7rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {copiedVpa ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedVpa ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                    Paid via your banking app? Enter the 12-digit UTR / UPI Reference No. from Google Pay, PhonePe, Paytm, or BHIM.
-                  </div>
-                </div>
+                )}
 
-                <div style={{ position: 'relative' }}>
+                {paymentMode === 'apps' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="lm-grid-2-compact">
+                      {UPI_APPS.map((app) => (
+                        <div key={app.id} onClick={() => setSelectedApp(app.id)} style={{ padding: '10px 12px', borderRadius: 12, border: selectedApp === app.id ? '1.5px solid #F97316' : '1px solid rgba(148,163,184,0.25)', cursor: 'pointer' }}>
+                          <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{app.name}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{app.subtitle}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {termsAccepted ? (
+                      <a href={upiDeepLink} style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: 800, color: '#2563EB', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                        <ExternalLink size={14} /> Launch UPI App to Pay ₹{payableAmount}
+                      </a>
+                    ) : (
+                      <div style={{ textAlign: 'center', fontSize: '0.76rem', fontWeight: 700, color: '#EA580C' }}>
+                        Accept Terms &amp; Conditions below to unlock UPI App launch.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <input
                     type="text"
+                    inputMode="numeric"
                     value={utrInput}
                     onChange={(e) => {
                       setUtrInput(e.target.value.replace(/\D/g, '').slice(0, 12));
                       setUtrError('');
                     }}
-                    placeholder="e.g. 431209845671 (12 digits)"
+                    placeholder="Enter 12-digit UTR after paying (e.g. 431209845671)"
                     maxLength={12}
-                    style={{
-                      width: '100%',
-                      background: darkMode ? 'rgba(255,255,255,0.06)' : '#F8FAFC',
-                      border: `1.5px solid ${utrError ? '#EF4444' : (darkMode ? 'rgba(255,255,255,0.15)' : '#CBD5E1')}`,
-                      borderRadius: 12,
-                      padding: '12px 14px',
-                      color: darkMode ? '#FFF' : '#0F172A',
-                      fontSize: '0.96rem',
-                      fontWeight: 800,
-                      fontFamily: 'monospace',
-                      letterSpacing: '0.08em',
-                      outline: 'none',
-                      boxSizing: 'border-box'
-                    }}
+                    style={{ width: '100%', padding: '11px 13px', borderRadius: 12, border: `1.5px solid ${utrError ? '#EF4444' : 'rgba(148,163,184,0.35)'}`, background: darkMode ? 'rgba(255,255,255,0.06)' : '#F8FAFC', color: darkMode ? '#FFF' : '#0F172A', fontFamily: 'monospace', fontWeight: 800, boxSizing: 'border-box' }}
                   />
-                  {utrInput.length === 12 && (
-                    <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: '#10B981' }}>
-                      <CheckCircle2 size={18} />
-                    </span>
-                  )}
                 </div>
+              </>
+            )}
 
-                {utrError && (
-                  <div style={{ fontSize: '0.72rem', color: '#EF4444', fontWeight: 700 }}>
-                    {utrError}
-                  </div>
-                )}
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: darkMode ? 'rgba(249,115,22,0.08)' : '#FFF7ED',
+                border: `1px solid ${termsAccepted ? 'rgba(16,185,129,0.45)' : 'rgba(249,115,22,0.35)'}`,
+                cursor: 'pointer',
+                fontSize: '0.75rem',
+                lineHeight: 1.45,
+                color: darkMode ? '#E2E8F0' : '#334155',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(e) => {
+                  setTermsAccepted(e.target.checked);
+                  if (e.target.checked) setUtrError('');
+                }}
+                style={{ marginTop: 2, accentColor: '#F97316', cursor: 'pointer' }}
+              />
+              <span>
+                I accept the <strong>LunchMate Escrow Terms &amp; Conditions</strong>: 1-way morning home-to-school tiffin delivery, 1-week daily same-driver trial (Day 1–7 evaluation), previous-day leave cutoff before 9:00 PM for wallet rollover, and Gate-OTP-verified 85%/15% daily escrow payout split.
+              </span>
+            </label>
 
-                <div style={{ fontSize: '0.70rem', color: 'var(--text-muted)' }}>
-                  Tip: If left blank and you click Authorize, YouPI generates an instant verified sandbox UTR reference.
-                </div>
+            {utrError && (
+              <div style={{ fontSize: '0.75rem', color: '#EF4444', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertCircle size={14} /> {utrError}
               </div>
             )}
 
-            {/* YouPI Pay-In + RazorpayX Pay-Out Architecture Notice */}
-            <div style={{
-              background: 'rgba(16,185,129,0.08)',
-              border: '1px solid rgba(16,185,129,0.28)',
-              borderRadius: 12,
-              padding: '10px 14px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10
-            }}>
-              <ShieldCheck size={18} color="#10B981" style={{ flexShrink: 0, marginTop: 1 }} />
-              <div style={{ fontSize: '0.73rem', color: darkMode ? '#A7F3D0' : '#065F46', lineHeight: 1.4 }}>
-                <strong>YouPI Pay-In & RazorpayX Payout Escrow:</strong> 0% transaction fee via YouPI. Funds stay safely held in RBI-compliant escrow until the rider performs the double OTP handshake at the school gate, releasing the payout via RazorpayX.
-              </div>
-            </div>
-
-            {/* Primary Pay Action Button */}
             <button
               type="button"
               onClick={handlePay}
-              disabled={isProcessing}
+              disabled={isProcessing || !termsAccepted}
               className="btn-saffron card-lift"
-              style={{
-                width: '100%',
-                justifyContent: 'center',
-                padding: '14px',
-                borderRadius: 14,
-                fontWeight: 900,
-                fontSize: '0.98rem',
-                opacity: isProcessing ? 0.75 : 1,
-                cursor: isProcessing ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                boxShadow: '0 8px 24px rgba(249,115,22,0.35)'
-              }}
+              style={{ width: '100%', justifyContent: 'center', padding: '13px', borderRadius: 14, fontWeight: 900, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: 8, opacity: (!termsAccepted || isProcessing) ? 0.6 : 1, cursor: (!termsAccepted || isProcessing) ? 'not-allowed' : 'pointer' }}
             >
-              {isProcessing ? (
-                <>
-                  <CircularSpinner size={17} color="#FFFFFF" />
-                  <span>Reconciling with YouPI Escrow Node...</span>
-                </>
-              ) : (
-                <>
-                  <span>Authorize & Pay ₹{breakdown.finalPayable} via YouPI Escrow</span>
-                  <ArrowRight size={18} />
-                </>
-              )}
+              {isProcessing ? <><CircularSpinner size={16} color="#FFFFFF" /><span>Verifying...</span></> : <><span>Verify ₹{payableAmount} &amp; Activate Pass</span><ArrowRight size={17} /></>}
             </button>
           </>
-        )}
-
-        {/* STEP B: PAYMENT SUCCESSFUL SCREEN */}
-        {isSuccess && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 16, padding: '10px 0' }}>
-            <div style={{
-              width: 68,
-              height: 68,
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, #10B981, #059669)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 32px rgba(16,185,129,0.55)',
-              color: '#FFF'
-            }}>
-              <CheckCircle2 size={40} strokeWidth={2.8} />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 14, padding: '8px 0' }}>
+            <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'linear-gradient(135deg, #10B981, #059669)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FFF' }}>
+              <CheckCircle2 size={38} />
             </div>
-
-            <div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 900, color: darkMode ? '#FFF' : '#0F172A', fontFamily: 'var(--font-display)' }}>
-                Payment Successful!
-              </div>
-              <div style={{ fontSize: '0.80rem', color: '#10B981', fontWeight: 700, marginTop: 4 }}>
-                ✓ ₹{breakdown.finalPayable} Verified via YouPI (0% Fee) & Secured in Escrow
-              </div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 900 }}>Payment Verified &amp; Locked!</div>
+            <div style={{ fontSize: '0.8rem', color: '#10B981', fontWeight: 700 }}>
+              UTR: {verifiedData?.data?.utrNumber} • Ref: {verifiedData?.data?.txnId}
             </div>
-
-            {/* Receipt Summary Card */}
-            <div style={{
-              width: '100%',
-              background: darkMode ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
-              border: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0',
-              borderRadius: 14,
-              padding: '14px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 7,
-              textAlign: 'left',
-              fontSize: '0.80rem',
-              boxSizing: 'border-box'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                <span>YouPI Pay-In Reference:</span>
-                <span style={{ fontFamily: 'monospace', color: darkMode ? '#FFF' : '#0F172A', fontWeight: 700 }}>
-                  {activeTxnId}
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                <span>Driver Pay-Out Escrow:</span>
-                <span style={{ color: '#10B981', fontWeight: 800 }}>RazorpayX (Release on Gate OTP)</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                <span>Activated Pass:</span>
-                <span style={{ color: '#F97316', fontWeight: 800 }}>{plan.name}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                <span>Days Paid:</span>
-                <span style={{ color: '#10B981', fontWeight: 800 }}>{plan.days} School Days</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                <span>Assigned Delivery Rider:</span>
-                <span style={{ color: darkMode ? '#FFF' : '#0F172A', fontWeight: 700 }}>Ramesh Kumar (4.9★)</span>
-              </div>
-            </div>
-
-            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Your pass is activated! Tomorrow morning at 11:30 AM, when you pack your child's tiffin, tap <strong>"Food Ready"</strong> to dispatch your primary rider.
-            </p>
-
-            <button
-              type="button"
-              onClick={handleCompleteAndGo}
-              className="btn-saffron card-lift"
-              style={{
-                width: '100%',
-                justifyContent: 'center',
-                padding: '13px',
-                borderRadius: 14,
-                fontWeight: 900,
-                fontSize: '0.96rem',
-                boxShadow: '0 8px 24px rgba(249,115,22,0.35)'
-              }}
-            >
-              <span>Go to Active Dashboard & Track</span>
-              <ArrowRight size={18} />
+            <button type="button" onClick={handleCompleteAndGo} className="btn-saffron card-lift" style={{ width: '100%', justifyContent: 'center', padding: '13px', borderRadius: 14, fontWeight: 900 }}>
+              <span>Start Daily Delivery →</span>
             </button>
           </div>
         )}

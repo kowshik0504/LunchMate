@@ -19,6 +19,9 @@ export const OnboardingTourModal = ({
   parentProfile
 }) => {
   const [currentStep, setCurrentStep] = useState(0);
+  const [tourPos, setTourPos] = useState(null);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const dragStartRef = React.useRef(null);
 
   const steps = [
     {
@@ -157,8 +160,13 @@ export const OnboardingTourModal = ({
       if (currentTarget?.targetId) {
         const el = document.getElementById(currentTarget.targetId);
         if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.classList.add('tour-target-highlight');
+          const rect = el.getBoundingClientRect();
+          const cardW = Math.min(window.innerWidth - 24, 360);
+          const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, rect.left + rect.width / 2 - cardW / 2));
+          const preferTop = rect.bottom + 240 < window.innerHeight ? rect.bottom + 12 : Math.max(82, rect.top - 240);
+          setTourPos({ top: Math.min(window.innerHeight - 250, preferTop), left });
+          setDragOffset({ x: 0, y: 0 });
         }
       }
     }, 220);
@@ -177,26 +185,44 @@ export const OnboardingTourModal = ({
   const progressPercent = Math.round(((currentStep + 1) / steps.length) * 100);
 
   return (
-    <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="LunchMate Guided Platform Tour"
+      onPointerMove={(e) => {
+        if (!dragStartRef.current) return;
+        setDragOffset({
+          x: dragStartRef.current.baseX + (e.clientX - dragStartRef.current.startX),
+          y: dragStartRef.current.baseY + (e.clientY - dragStartRef.current.startY),
+        });
+      }}
+      onPointerUp={() => { dragStartRef.current = null; }}
+      style={{
       position: 'fixed',
-      bottom: 'calc(clamp(12px, 3dvh, 28px) + env(safe-area-inset-bottom, 0px))',
-      right: 'clamp(12px, 3vw, 28px)',
-      width: 'min(calc(100vw - 24px), 490px)',
+      ...(tourPos
+        ? { top: tourPos.top, left: tourPos.left }
+        : { bottom: 'calc(clamp(12px, 3dvh, 24px) + env(safe-area-inset-bottom, 0px))', right: 'clamp(12px, 3vw, 24px)' }),
+      transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
+      width: 'min(calc(100vw - 24px), 360px)',
       zIndex: 9999999,
       animation: 'fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
     }}>
-      <div 
-        className="card-lift"
+      <div
+        onPointerDown={(e) => {
+          if (e.target.closest('button, a, input')) return;
+          dragStartRef.current = { startX: e.clientX, startY: e.clientY, baseX: dragOffset.x, baseY: dragOffset.y };
+        }}
         style={{
-          background: darkMode ? '#121826' : '#FFFFFF',
+          background: darkMode ? 'rgba(18, 24, 38, 0.94)' : 'rgba(255, 255, 255, 0.96)',
           border: '1.5px solid #EA580C',
-          borderRadius: 22,
-          padding: '20px 22px',
-          boxShadow: '0 20px 50px rgba(0,0,0,0.5), 0 0 28px rgba(234,88,12,0.3)',
+          borderRadius: 18,
+          padding: '14px 16px',
+          boxShadow: '0 18px 42px rgba(0,0,0,0.42), 0 0 22px rgba(234,88,12,0.24)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 13,
+          gap: 10,
           position: 'relative',
+          cursor: 'grab',
           backdropFilter: 'blur(16px)',
           WebkitBackdropFilter: 'blur(16px)'
         }}

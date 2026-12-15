@@ -8,57 +8,268 @@ datasource db {
 }
 
 model User {
-  id            String       @id
+  id            String   @id
   role          Role
   name          String
-  phone         String
+  phone         String   @unique
+  email         String?  @unique
   password_hash String?
-  created_at    DateTime     @default(now())
+  created_at    DateTime @default(now())
 
-  driverDetails DriverDetails?
-  ordersAsParent Order[]       @relation("ParentOrders")
-  ordersAsDriver Order[]       @relation("DriverOrders")
-  transactions  Transaction[]
+  driverDetails         DriverDetails?
+  parentSubscription    ParentSubscription?
+  ordersAsParent        Order[]             @relation("ParentOrders")
+  ordersAsDriver        Order[]             @relation("DriverOrders")
+  transactions          Transaction[]
+  driverRatingsAsParent DriverRating[]      @relation("ParentRatings")
+  driverRatingsAsDriver DriverRating[]      @relation("DriverRatings")
+  leaves                LeavePause[]
+  notifications         Notification[]
+  submittedSchools      CustomSchool[]
+  supportTickets        SupportTicket[]
+}
+
+model ParentSubscription {
+  id                   String    @id @default(cuid())
+  user_id              String    @unique
+  parent_phone         String    @unique
+  student_name         String?
+  student_dob          String?
+  class_dept           String?
+  school_name          String?
+  school_district      String?
+  school_lat           Float?
+  school_lng           Float?
+  school_maps_link     String?
+  delivery_address     String?
+  home_lat             Float?
+  home_lng             Float?
+  is_gps_verified      Boolean   @default(false)
+  lunch_time           String?
+  distance_km          Float     @default(3.0)
+  selected_plan_id     String?
+  subscription_plan    String?
+  plan_days            Int       @default(0)
+  daily_rate           Int       @default(0)
+  subscription_status  String    @default("INACTIVE") // INACTIVE | PENDING_PAYMENT | ACTIVE | EXPIRED
+  is_subscription_paid Boolean   @default(false)
+  pass_remaining_days  Int       @default(0)
+  wallet_balance       Int       @default(0)
+  escrow_locked_amount Int       @default(0)
+  has_used_trial       Boolean   @default(false)
+  terms_accepted       Boolean   @default(false)
+  assigned_driver_id   String?
+  backup_driver_id     String?
+  trial_day            Int       @default(0)
+  driver_trial_day     Int       @default(0)
+  driver_trial_status  String    @default("NONE") // NONE | TRIAL_ACTIVE | LOCKED | SWITCH_REQUESTED
+  pending_txn_id       String?
+  last_paid_txn_id     String?
+  last_utr_number      String?
+  subscription_paid_at DateTime?
+  updated_at           DateTime  @updatedAt
+  created_at           DateTime  @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 }
 
 model DriverDetails {
-  driver_id       String @id
-  vehicle_model   String?
-  license_number  String?
-  approval_status String @default("PENDING")
-  
+  driver_id         String   @id
+  vehicle_model     String?
+  license_number    String?
+  area              String?
+  approval_status   String   @default("PENDING") // PENDING | VERIFIED | REJECTED
   aadhaar_file_path String?
   pan_file_path     String?
+  license_doc_path  String?
+  wallet_balance    Int      @default(0)
+  is_online         Boolean  @default(false)
+  is_available      Boolean  @default(true)
+  is_backup         Boolean  @default(false)
+  rating_avg        Float    @default(5.0)
+  rating_count      Int      @default(0)
+  updated_at        DateTime @default(now()) @updatedAt
 
   user User @relation(fields: [driver_id], references: [id])
 }
 
 model Order {
-  order_id     String   @id
-  parent_id    String
-  driver_id    String?
-  status       String
-  total_amount Float
-  otp_code     String?
-  created_at   DateTime @default(now())
+  order_id            String      @id
+  parent_id           String
+  driver_id           String?
+  status              OrderStatus @default(WAITING_DRIVER)
+  total_amount        Float
+  daily_rate          Int         @default(0)
+  driver_share        Int         @default(0)
+  platform_share      Int         @default(0)
+  student_name        String?
+  school_name         String?
+  pickup_address      String?
+  delivery_address    String?
+  distance_km         Float       @default(3.0)
+  lunch_time          String?
+  otp_code            String?
+  pickup_otp          String?
+  gate_otp            String?
+  pickup_otp_verified Boolean     @default(false)
+  gate_otp_verified   Boolean     @default(false)
+  driver_lat          Float?
+  driver_lng          Float?
+  home_lat            Float?
+  home_lng            Float?
+  school_lat          Float?
+  school_lng          Float?
+  off_route           Boolean     @default(false)
+  off_route_meters    Float?
+  payment_mode        String      @default("subscription")
+  terms_accepted      Boolean     @default(false)
+  delivered_at        DateTime?
+  updated_at          DateTime    @default(now()) @updatedAt
+  created_at          DateTime    @default(now())
 
-  parent User  @relation("ParentOrders", fields: [parent_id], references: [id])
-  driver User? @relation("DriverOrders", fields: [driver_id], references: [id])
+  parent User          @relation("ParentOrders", fields: [parent_id], references: [id])
+  driver User?         @relation("DriverOrders", fields: [driver_id], references: [id])
+  rating DriverRating?
+
+  @@index([parent_id, status])
+  @@index([driver_id, status])
 }
 
 model Transaction {
-  transaction_id String   @id
+  transaction_id String    @id
   user_id        String
-  type           String   // 'PAYMENT_IN', 'PAYOUT'
+  order_ref      String?
+  type           String    // 'PAYMENT_IN', 'PAYOUT', 'WALLET_CREDIT', 'WALLET_DEBIT'
+  gateway        String    @default("YOUPI")
+  plan_id        String?
+  plan_name      String?
+  plan_days      Int?
+  daily_rate     Int?
+  distance_km    Float?
+  gross_amount   Float?
+  wallet_used    Float     @default(0)
   amount         Float
-  status         String
-  timestamp      DateTime @default(now())
+  currency       String    @default("INR")
+  status         String    // 'PENDING_UPI_PAYMENT', 'VERIFIED_ESCROW_LOCKED', 'CANCELLED', 'EXPIRED', 'FAILED', 'PROCESSED'
+  utr_number     String?   @unique
+  upi_vpa        String?
+  upi_intent     String?
+  student_name   String?
+  metadata       Json?
+  expires_at     DateTime?
+  verified_at    DateTime?
+  timestamp      DateTime  @default(now())
 
   user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, status])
+  @@index([timestamp])
+}
+
+model DriverRating {
+  id             String   @id @default(cuid())
+  order_id       String   @unique
+  parent_id      String
+  driver_id      String
+  stars          Int
+  feedback       String?
+  trial_decision String? // 'CONTINUE' | 'SWITCH'
+  created_at     DateTime @default(now())
+
+  order  Order @relation(fields: [order_id], references: [order_id], onDelete: Cascade)
+  parent User  @relation("ParentRatings", fields: [parent_id], references: [id])
+  driver User  @relation("DriverRatings", fields: [driver_id], references: [id])
+}
+
+model LeavePause {
+  id              String   @id @default(cuid())
+  user_id         String
+  parent_phone    String
+  student_name    String?
+  school_name     String?
+  preset_id       String
+  holiday_name    String
+  start_date      DateTime
+  end_date        DateTime
+  days            Int
+  wallet_credited Int      @default(0)
+  terms_accepted  Boolean  @default(false)
+  status          String   @default("ACTIVE") // 'ACTIVE' | 'CANCELLED'
+  created_at      DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([start_date, end_date, status])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  user_id     String
+  type        String
+  title       String
+  message     String
+  action_hash String?
+  read        Boolean  @default(false)
+  metadata    Json?
+  created_at  DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, read])
+}
+
+model CustomSchool {
+  id                String    @id @default(cuid())
+  name              String
+  district          String
+  board             String    @default("Matriculation")
+  area              String?
+  lat               Float?
+  lng               Float?
+  maps_link         String?
+  submitted_by_id   String?
+  submitted_by_name String?
+  status            String    @default("PENDING") // 'PENDING' | 'APPROVED' | 'REJECTED'
+  rejection_reason  String?
+  reviewed_at       DateTime?
+  created_at        DateTime  @default(now())
+
+  submittedBy User? @relation(fields: [submitted_by_id], references: [id], onDelete: SetNull)
+
+  @@index([district, status])
+}
+
+model SupportTicket {
+  id          String    @id
+  user_id     String
+  order_id    String?
+  category    String
+  urgency     String    @default("NORMAL")
+  status      String    @default("OPEN") // 'OPEN' | 'RESOLVED'
+  messages    Json      @default("[]")
+  created_at  DateTime  @default(now())
+  resolved_at DateTime?
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, status])
+  @@index([status, created_at])
 }
 
 enum Role {
   PARENT
   DRIVER
   ADMIN
+}
+
+enum OrderStatus {
+  WAITING_DRIVER
+  ASSIGNED
+  FOOD_READY
+  DRIVER_EN_ROUTE_HOME
+  AT_DOORSTEP
+  PICKED_UP
+  AT_SCHOOL_GATE
+  DELIVERED
+  CANCELLED
 }

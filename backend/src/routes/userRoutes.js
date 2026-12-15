@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const userController = require('../controllers/userController');
+const { requireAuth, requireRole } = require('../middleware/authMiddleware');
 
-// When the frontend makes a POST request to /api/users/register, it runs the controller
-router.post('/register', userController.registerTestUser);
+router.post('/register', requireAuth, requireRole('ADMIN'), userController.registerTestUser);
+router.post('/sync-parent', requireAuth, requireRole('PARENT'), userController.syncParentProfile);
 
 module.exports = router;

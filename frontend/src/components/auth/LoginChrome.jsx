@@ -170,8 +170,8 @@ export const LoginHeaderSection = ({
     </div>
 
     <div style={{ marginBottom: 18 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-        {ROLES.map((r) => {
+      <div style={{ display: 'grid', gridTemplateColumns: selectedRole.id === 'admin' ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: 8 }}>
+        {ROLES.filter((r) => r.id !== 'admin' || selectedRole.id === 'admin').map((r) => {
           const Icon = r.icon;
           const isActive = selectedRole.id === r.id;
           return (

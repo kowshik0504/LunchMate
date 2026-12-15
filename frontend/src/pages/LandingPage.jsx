@@ -1,26 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { HeroFoodVisual } from '../components/HeroFoodVisual';
+import { AuroraBackdrop } from '../components/ui/GoldenHourGlass';
 import { subscriptionPlans } from '../data/mockData';
+import { useScrollReveal } from '../utils/useScrollReveal';
 import { ArrowRight, CheckCircle, MapPin, Clock, Calculator, ChevronRight, Star, Zap, ChefHat, Smartphone, Key, School, Globe2, Bot, BarChart3, PackageOpen, Bike, ShieldCheck } from 'lucide-react';
 import logoIcon from '../assets/logo_icon.jpg';
 
-/* ── Scroll Reveal with Parallax ────────────────────── */
-const useScrollReveal = () => {
-  useEffect(() => {
-    const selectors = '.reveal, .reveal-left, .reveal-right, .reveal-scale';
-    const els = document.querySelectorAll(selectors);
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
-    els.forEach(el => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
+const useLandingScrollReveal = () => {
+  useScrollReveal({
+    selector: '.reveal, .reveal-left, .reveal-right, .reveal-scale',
+    threshold: 0.1,
+    rootMargin: '0px 0px -50px 0px',
+  });
 };
 
 /* ── Spring Bounce Number Counter ───────────────────── */
@@ -108,12 +100,21 @@ const PricingCalc = () => {
       </div>
 
       {/* Emergency Toggle */}
-      <div onClick={() => setEmergency(!emergency)} style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        background: emergency ? 'rgba(249,115,22,0.06)' : 'var(--bg-card-warm)',
-        border: `1.5px solid ${emergency ? 'rgba(249,115,22,0.4)' : 'var(--border-light)'}`,
-        borderRadius: 14, padding: '12px 16px', marginBottom: 24, cursor: 'pointer', transition: 'all 0.3s',
-      }}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={emergency}
+        aria-label="Toggle Emergency Express pricing"
+        onClick={() => setEmergency(!emergency)}
+        style={{
+          width: '100%',
+          textAlign: 'left',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          background: emergency ? 'rgba(249,115,22,0.06)' : 'var(--bg-card-warm)',
+          border: `1.5px solid ${emergency ? 'rgba(249,115,22,0.4)' : 'var(--border-light)'}`,
+          borderRadius: 14, padding: '12px 16px', marginBottom: 24, cursor: 'pointer', transition: 'all 0.3s',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Zap size={18} color={emergency ? '#F97316' : '#BDB0A5'} />
           <div>
@@ -133,7 +134,7 @@ const PricingCalc = () => {
             boxShadow: '0 2px 6px rgba(0,0,0,0.2)', transition: 'left 0.3s',
           }} />
         </div>
-      </div>
+      </button>
 
       {/* Result Cards */}
       <div className="lm-grid-2-compact" style={{ marginBottom: 20 }}>
@@ -172,7 +173,7 @@ const PricingCalc = () => {
 /* ── MAIN LANDING PAGE ────────────────────────────────── */
 export const LandingPage = () => {
   const { setActiveRole, openLogin } = useAppState();
-  useScrollReveal();
+  useLandingScrollReveal();
 
   // Parallax on mouse for hero
   const heroImgRef = useRef(null);
@@ -219,8 +220,9 @@ export const LandingPage = () => {
   ];
 
   return (
-    <div className="landing-page" style={{ position: 'relative', overflowX: 'hidden' }}>
+    <div className="landing-page lm-aurora-shell" style={{ position: 'relative', overflowX: 'hidden' }}>
 
+      <AuroraBackdrop />
       {/* Noise texture overlay */}
       <div className="noise-overlay" />
 

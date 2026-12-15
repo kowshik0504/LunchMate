@@ -1,8 +1,10 @@
 /**
  * Tamil Nadu 38 Administrative Districts & Comprehensive Master Schools Registry (Updated 2026)
  * Complete master directory of Matriculation, State Board, Government / Model, Anglo-Indian, ICSE, and CBSE schools.
- * Instant built-in curated core + full 61,000+ UDISE, CBSE SARAS & CISCE state-wide district chunks loaded on demand.
+ * Instant built-in curated core + full 60,000+ UDISE, CBSE SARAS & CISCE state-wide district chunks loaded on demand.
  */
+
+import { normalizeSchoolText } from '../utils/schoolSearch';
 
 export const TN_DISTRICTS_2026 = [
   "Chennai",
@@ -200,7 +202,7 @@ export const TN_DISTRICT_CENTERS = {
   }
 };
 
-// Loaded dynamically per district from /data/schools/<slug>.json (61,069 schools across 38 TN districts).
+// Loaded dynamically per district from /data/schools/<slug>.json (60,766 deduplicated schools across 38 TN districts).
 // Keys remain pre-initialized so synchronous lookups & Object.keys() iteration always see all 38 districts.
 export const TN_SCHOOLS_BY_DISTRICT = Object.fromEntries(
   TN_DISTRICTS_2026.map((district) => [district, []])
@@ -267,6 +269,23 @@ export const getApprovedCustomSchools = () => {
  * Get school list for any Tamil Nadu district with optional board and area filters.
  * Automatically incorporates approved custom schools submitted by parents and approved by admin.
  */
+const isSameSchoolEntry = (a, b) => {
+  if (!a?.name || !b?.name) return false;
+  if (a.name.toLowerCase() === b.name.toLowerCase()) return true;
+  const na = normalizeSchoolText(a.name);
+  const nb = normalizeSchoolText(b.name);
+  if (!na || na !== nb) return false;
+  const aa = normalizeSchoolText(a.area || '');
+  const ab = normalizeSchoolText(b.area || '');
+  if (!aa || !ab || aa === ab) return true;
+  return (
+    Number.isFinite(Number(a.lat)) &&
+    Number.isFinite(Number(b.lat)) &&
+    Math.abs(Number(a.lat) - Number(b.lat)) < 0.01 &&
+    Math.abs(Number(a.lng) - Number(b.lng)) < 0.01
+  );
+};
+
 export const getSchoolsForDistrict = (district, board = 'All Boards', area = 'All Areas') => {
   const normalized = district?.trim();
   let list = [];
@@ -284,7 +303,7 @@ export const getSchoolsForDistrict = (district, board = 'All Boards', area = 'Al
     s => s.district && s.district.toLowerCase() === (normalized || '').toLowerCase()
   );
   approved.forEach(appSchool => {
-    if (!list.some(s => s.name.toLowerCase() === appSchool.name.toLowerCase())) {
+    if (!list.some(s => isSameSchoolEntry(s, appSchool))) {
       list.push({
         name: appSchool.name,
         area: appSchool.area || appSchool.district || 'Verified Area',
@@ -297,25 +316,13 @@ export const getSchoolsForDistrict = (district, board = 'All Boards', area = 'Al
     }
   });
 
-  if (list.length === 0) {
-    const center = TN_DISTRICT_CENTERS[normalized] || { lat: 11.1271, lng: 78.6569 };
-    list = [
-      { name: `Government Model Girls Higher Secondary School, ${normalized || 'District'}`, area: `${normalized} Central`, lat: center.lat - 0.003, lng: center.lng - 0.002, board: 'Government School', mapsLink: `https://www.google.com/maps/search/?api=1&query=Government+Model+Girls+HSS+${normalized}` },
-      { name: `Government Boys Higher Secondary School, ${normalized || 'District'}`, area: `${normalized} Central`, lat: center.lat + 0.002, lng: center.lng + 0.004, board: 'Government School', mapsLink: `https://www.google.com/maps/search/?api=1&query=Government+Boys+HSS+${normalized}` },
-      { name: `St. Mary’s Matriculation Higher Secondary School, ${normalized || 'District'}`, area: `${normalized} Central`, lat: center.lat - 0.004, lng: center.lng + 0.003, board: 'Matriculation', mapsLink: `https://www.google.com/maps/search/?api=1&query=St+Marys+Matriculation+${normalized}` },
-      { name: `Vivekananda Vidyalaya Matriculation, ${normalized || 'District'}`, area: `${normalized} Central`, lat: center.lat + 0.001, lng: center.lng - 0.003, board: 'Matriculation', mapsLink: `https://www.google.com/maps/search/?api=1&query=Vivekananda+Vidyalaya+${normalized}` },
-      { name: `Kendriya Vidyalaya (KV), ${normalized || 'District'}`, area: `${normalized} Central`, lat: center.lat + 0.005, lng: center.lng + 0.005, board: 'CBSE', mapsLink: `https://www.google.com/maps/search/?api=1&query=KV+${normalized}` },
-    ];
+  // Do not synthesize placeholder schools while district JSON chunks are still loading.
+  if (board && board !== 'All Boards' && board !== 'All') {
+    list = list.filter((s) => (s.board || '').toLowerCase() === board.toLowerCase());
   }
-
-  if (board && board !== 'All Boards') {
-    list = list.filter(s => s.board === board);
-  }
-
   if (area && area !== 'All Areas') {
-    list = list.filter(s => s.area === area || (s.name && s.name.toLowerCase().includes(area.toLowerCase())));
+    list = list.filter((s) => (s.area || '').toLowerCase() === area.toLowerCase());
   }
-
   return list;
 };
 
@@ -347,7 +354,7 @@ const DISTRICT_LOAD_PROMISES = {};
 let FULL_ALL_PROMISE = null;
 let REGISTRY_META = null;
 let META_PROMISE = null;
-let TOTAL_REGISTRY_COUNT = 61060;
+let TOTAL_REGISTRY_COUNT = 60766;
 
 const normalizeBoardLabel = (rawBoard = 'State Board', schoolName = '') => {
   const name = String(schoolName || '');
@@ -432,13 +439,22 @@ export const loadDistrictSchools = async (district) => {
       if (Array.isArray(rows) && rows.length > 0) {
         const existing = TN_SCHOOLS_BY_DISTRICT[canon] || [];
         const existingMap = new Map(existing.map(s => [s.name.toLowerCase(), s]));
+        const existingNorm = new Map();
+        for (const s of existing) {
+          const nk = normalizeSchoolText(s.name);
+          if (!nk) continue;
+          if (!existingNorm.has(nk)) existingNorm.set(nk, []);
+          existingNorm.get(nk).push(s);
+        }
         const merged = [...existing];
 
         for (const row of rows) {
           if (!Array.isArray(row) || !row[0]) continue;
           const name = row[0];
           const key = name.toLowerCase();
-          if (existingMap.has(key)) continue;
+          const candArea = row[1] || canon.split(' (')[0];
+          const candNormList = existingNorm.get(normalizeSchoolText(name));
+          if (existingMap.has(key) || candNormList?.some(s => isSameSchoolEntry(s, { name, area: candArea, lat: Number(row[3]), lng: Number(row[4]) }))) continue;
           merged.push({
             name,
             area: row[1] || canon.split(' (')[0],

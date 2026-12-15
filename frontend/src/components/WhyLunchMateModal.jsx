@@ -8,10 +8,22 @@ import {
 export const WhyLunchMateModal = ({ isOpen, onClose, onExplorePlans }) => {
   const { darkMode } = useAppState();
 
+  React.useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div 
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Why LunchMate?"
       onClick={onClose}
       style={{
         position: 'fixed',
@@ -50,6 +62,8 @@ export const WhyLunchMateModal = ({ isOpen, onClose, onExplorePlans }) => {
         >
         {/* Close Button */}
         <button
+          type="button"
+          aria-label="Close Why LunchMate modal"
           onClick={onClose}
           style={{
             position: 'absolute',

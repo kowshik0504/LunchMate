@@ -6,6 +6,7 @@ import {
   Satellite, Crosshair, AlertCircle, Sparkles, Building, ExternalLink, RefreshCw
 } from 'lucide-react';
 import { extractCoordinatesFromMapsUrl } from '../data/tnSchoolsData';
+import { reverseGeocodePosition } from '../utils/geolocationHelper';
 
 // Custom Pulse Doorstep Pin Icon
 const createDoorstepIcon = (label = 'EXACT DOORSTEP') => L.divIcon({
@@ -85,41 +86,42 @@ export const DoorstepPinpointModal = ({
   const [isLocatingSatellite, setIsLocatingSatellite] = useState(false);
   const [pasteLinkText, setPasteLinkText] = useState('');
   const [activeTab, setActiveTab] = useState('map'); // 'map' | 'link'
+  const [pinError, setPinError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && onClose) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   // Reverse geocode whenever coordinates change
   const fetchAddressForCoords = useCallback((lat, lng) => {
-    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
-      headers: { 'Accept-Language': 'en' }
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.address) {
-          const a = data.address;
-          const street = [a.house_number, a.road || a.pedestrian].filter(Boolean).join(' ');
-          const villageArea = a.suburb || a.neighbourhood || a.village || a.city_district || '';
-          const city = a.city || a.town || a.county || 'Chennai';
-          const postcode = (a.postcode || '').replace(/\D/g, '').slice(0, 6);
-
-          const formatted = [
-            street,
-            villageArea,
-            city,
-            postcode ? `Pincode: ${postcode}` : null
-          ].filter(Boolean).join(', ') || data.display_name?.split(',').slice(0, 4).join(', ');
-
+    reverseGeocodePosition(lat, lng, 'Chennai')
+      .then((geo) => {
+        if (geo?.matchedAddress) {
           setAddressDetails({
-            doorStreet: street || a.road || '',
-            areaVillage: villageArea,
-            city: city,
-            pincode: postcode || '600001',
-            formatted: formatted
+            doorStreet: geo.street || '',
+            areaVillage: geo.village || '',
+            city: geo.city || 'Chennai',
+            pincode: geo.postcode || '600001',
+            formatted: [geo.street, geo.village, geo.city, geo.postcode ? `Pincode: ${geo.postcode}` : null]
+              .filter(Boolean)
+              .join(', ') || geo.resolved,
           });
+        } else {
+          setAddressDetails((prev) => ({
+            ...prev,
+            formatted: geo?.resolved || `Doorstep Pinpoint (${lat.toFixed(5)}° N, ${lng.toFixed(5)}° E)`,
+          }));
         }
       })
       .catch(() => {
-        setAddressDetails(prev => ({
+        setAddressDetails((prev) => ({
           ...prev,
-          formatted: `Doorstep Pinpoint (${lat.toFixed(5)}° N, ${lng.toFixed(5)}° E)`
+          formatted: `Doorstep Pinpoint (${lat.toFixed(5)}° N, ${lng.toFixed(5)}° E)`,
         }));
       });
   }, []);
@@ -150,8 +152,9 @@ export const DoorstepPinpointModal = ({
 
   // High-Precision Multi-Sample Satellite GPS (Swiggy / Uber Standard)
   const handleAcquireSatelliteGps = () => {
+    setPinError('');
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      setPinError('Geolocation is not supported by your browser. Search or tap on the map instead.');
       return;
     }
     setIsLocatingSatellite(true);
@@ -271,13 +274,14 @@ export const DoorstepPinpointModal = ({
     // Check Google Maps URL
     const extracted = extractCoordinatesFromMapsUrl(input);
     if (extracted && extracted.lat && extracted.lng) {
+      setPinError('');
       handlePositionUpdate({ lat: extracted.lat, lng: extracted.lng }, 'pinpoint');
       setPasteLinkText('');
       setActiveTab('map');
       return;
     }
 
-    alert('Could not detect coordinates from link. Please paste a standard Google Maps link (e.g. https://maps.app.goo.gl/... or 13.0825, 80.2104).');
+    setPinError('Could not detect coordinates from that link. Paste a standard Google Maps link or coordinates (e.g. 13.0825, 80.2104).');
   };
 
   // Save location to parent dashboard
@@ -305,7 +309,11 @@ export const DoorstepPinpointModal = ({
   if (!isOpen) return null;
 
   return (
-    <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Pinpoint Doorstep Location"
+      style={{
       position: 'fixed', inset: 0, zIndex: 9999999,
       background: 'rgba(0, 0, 0, 0.82)',
       backdropFilter: 'blur(16px)',
@@ -324,6 +332,12 @@ export const DoorstepPinpointModal = ({
         display: 'flex', flexDirection: 'column',
         maxHeight: '92dvh'
       }}>
+        {pinError && (
+          <div role="alert" style={{ padding: '10px 16px', background: 'rgba(239,68,68,0.14)', borderBottom: '1px solid rgba(239,68,68,0.35)', color: '#EF4444', fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>⚠️ {pinError}</span>
+            <button type="button" onClick={() => setPinError('')} aria-label="Dismiss error" style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}><X size={14} /></button>
+          </div>
+        )}
         {/* Top Header */}
         <div style={{
           padding: '16px 20px',
