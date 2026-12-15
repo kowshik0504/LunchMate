@@ -98,7 +98,7 @@ export const ParentDashboard = () => {
   const hasActiveSubscription = isSubscriptionPaid && !!activePlanName && activePlanName !== 'None' && remainingDays > 0;
   const isRenewalWindow = hasActiveSubscription && remainingDays <= 7;
 
-  const [activeTab, setActiveTab] = useState(() => {
+  const [activeTabState, setActiveTabState] = useState(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const hash = window.location.hash.replace('#', '');
       if (['orders', 'emergency', 'subscription', 'payments', 'reports', 'parent-details'].includes(hash)) {
@@ -107,6 +107,13 @@ export const ParentDashboard = () => {
     }
     return hasActiveSubscription ? 'orders' : 'subscription';
   });
+  const activeTab = activeTabState;
+  const setActiveTab = (nextTab) => {
+    setActiveTabState(nextTab);
+    if (typeof window !== 'undefined' && nextTab && window.location.hash !== `#${nextTab}`) {
+      window.location.hash = nextTab;
+    }
+  };
   const [showTour, setShowTour] = useState(() => Boolean(parentProfile?.showOnboardingTour) && !hasActiveSubscription);
   const [paymentPlanModal, setPaymentPlanModal] = useState(null);
   const [pendingCharge, setPendingCharge] = useState(null);
@@ -607,7 +614,7 @@ export const ParentDashboard = () => {
       if (window.location.hash) {
         const hash = window.location.hash.replace('#', '');
         if (['orders', 'emergency', 'subscription', 'payments', 'reports', 'parent-details'].includes(hash)) {
-          setActiveTab(hash);
+          setActiveTabState(hash);
         }
       }
     };
@@ -615,12 +622,6 @@ export const ParentDashboard = () => {
     handleHash();
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
-
-  useEffect(() => {
-    if (activeTab && window.location.hash !== `#${activeTab}`) {
-      window.location.hash = activeTab;
-    }
-  }, [activeTab]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -1119,6 +1120,7 @@ export const ParentDashboard = () => {
           hubVillage={hubVillage}
         />
 
+        <div id="lm-tab-panel" style={{ scrollMarginTop: 96 }} />
         {activeTab === 'orders' && (
           <ParentOrdersTab
             darkMode={darkMode}

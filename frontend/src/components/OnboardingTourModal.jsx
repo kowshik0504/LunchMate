@@ -160,13 +160,23 @@ export const OnboardingTourModal = ({
       if (currentTarget?.targetId) {
         const el = document.getElementById(currentTarget.targetId);
         if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.classList.add('tour-target-highlight');
-          const rect = el.getBoundingClientRect();
-          const cardW = Math.min(window.innerWidth - 24, 360);
-          const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, rect.left + rect.width / 2 - cardW / 2));
-          const preferTop = rect.bottom + 240 < window.innerHeight ? rect.bottom + 12 : Math.max(82, rect.top - 240);
-          setTourPos({ top: Math.min(window.innerHeight - 250, preferTop), left });
-          setDragOffset({ x: 0, y: 0 });
+          setTimeout(() => {
+            const rect = el.getBoundingClientRect();
+            const cardW = Math.min(window.innerWidth - 24, 340);
+            const cardEstH = Math.min(window.innerHeight - 104, 420);
+            const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, rect.left + rect.width / 2 - cardW / 2));
+            const belowTop = rect.bottom + 12;
+            const aboveTop = rect.top - cardEstH - 12;
+            const chosenTop = belowTop + cardEstH <= window.innerHeight - 12
+              ? belowTop
+              : aboveTop >= 76
+                ? aboveTop
+                : Math.max(76, window.innerHeight - cardEstH - 16);
+            setTourPos({ top: chosenTop, left });
+            setDragOffset({ x: 0, y: 0 });
+          }, 320);
         }
       }
     }, 220);
@@ -203,7 +213,8 @@ export const OnboardingTourModal = ({
         ? { top: tourPos.top, left: tourPos.left }
         : { bottom: 'calc(clamp(12px, 3dvh, 24px) + env(safe-area-inset-bottom, 0px))', right: 'clamp(12px, 3vw, 24px)' }),
       transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
-      width: 'min(calc(100vw - 24px), 360px)',
+      width: 'min(calc(100vw - 24px), 340px)',
+      maxHeight: 'calc(100dvh - 90px)',
       zIndex: 9999999,
       animation: 'fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
     }}>
@@ -213,11 +224,13 @@ export const OnboardingTourModal = ({
           dragStartRef.current = { startX: e.clientX, startY: e.clientY, baseX: dragOffset.x, baseY: dragOffset.y };
         }}
         style={{
-          background: darkMode ? 'rgba(18, 24, 38, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+          background: darkMode ? 'rgba(18, 24, 38, 0.82)' : 'rgba(255, 255, 255, 0.88)',
           border: '1.5px solid #EA580C',
           borderRadius: 18,
-          padding: '14px 16px',
-          boxShadow: '0 18px 42px rgba(0,0,0,0.42), 0 0 22px rgba(234,88,12,0.24)',
+          padding: '12px 14px',
+          maxHeight: 'calc(100dvh - 96px)',
+          overflowY: 'auto',
+          boxShadow: '0 14px 34px rgba(0,0,0,0.22)',
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
@@ -375,12 +388,17 @@ export const OnboardingTourModal = ({
           </button>
         )}
 
-        {/* Navigation Controls */}
+        {/* Navigation Controls (Sticky so Next is ALWAYS visible) */}
         <div style={{ 
           display: 'flex', 
           alignItems: 'center', 
           justifyContent: 'space-between', 
-          paddingTop: 8, 
+          paddingTop: 10,
+          paddingBottom: 2,
+          position: 'sticky',
+          bottom: -12,
+          background: darkMode ? 'rgba(18, 24, 38, 0.96)' : 'rgba(255, 255, 255, 0.96)',
+          zIndex: 2,
           borderTop: darkMode ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E2E8F0' 
         }}>
           <button

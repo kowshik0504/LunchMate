@@ -447,6 +447,7 @@ export const DriverDashboard = () => {
           ))}
         </div>
 
+        <div id="lm-tab-panel" style={{ scrollMarginTop: 96 }} />
         {/* TAB 1: HOME */}
         {activeTab === 'home' && (
           <div className="reveal">

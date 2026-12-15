@@ -183,7 +183,15 @@ export const Navbar = ({ onOpenAIChat }) => {
     } else {
       window.location.hash = id;
       window.dispatchEvent(new Event('hashchange'));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (id === 'orders' || id === 'home' || id === 'verification') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        setTimeout(() => {
+          const panel = document.getElementById('lm-tab-panel');
+          if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          else window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 80);
+      }
     }
   };
 

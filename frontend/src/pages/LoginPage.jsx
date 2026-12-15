@@ -231,21 +231,24 @@ export const LoginPage = ({ intendedRole: propIntendedRole, onLoginSuccess, onBa
               baseProfile = { ...baseProfile, ...freshPatch };
               updateParentProfile(freshPatch);
             }
-            if (freshPatch?.isSubscriptionPaid && freshPatch?.passRemainingDays > 0) {
-              window.location.hash = 'orders';
-            } else if (dbRes?.pendingCharge) {
-              window.location.hash = 'payments';
-            } else {
-              window.location.hash = 'subscription';
+            if (!window.location.hash) {
+              if (freshPatch?.isSubscriptionPaid && freshPatch?.passRemainingDays > 0) {
+                window.location.hash = 'orders';
+              } else if (dbRes?.pendingCharge) {
+                window.location.hash = 'payments';
+              } else {
+                window.location.hash = 'subscription';
+              }
             }
-          } else if (baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0) {
-            window.location.hash = 'orders';
-          } else {
-            window.location.hash = 'subscription';
+          } else if (!window.location.hash) {
+            window.location.hash =
+              baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0 ? 'orders' : 'subscription';
           }
         } catch {
-          window.location.hash =
-            baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0 ? 'orders' : 'subscription';
+          if (!window.location.hash) {
+            window.location.hash =
+              baseProfile.isSubscriptionPaid && baseProfile.passRemainingDays > 0 ? 'orders' : 'subscription';
+          }
         }
 
         showToast(`Welcome back, ${user.name || 'Parent'}! Signed in successfully.`, 'success');
